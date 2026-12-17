@@ -16,6 +16,8 @@ import { MacSystemReader } from './mac-system.ts'
 import { ProcessSampler } from './processes.ts'
 import { startFleetMonitor, type FleetMonitor, type MonitorDeps, type ProcessSource } from './monitor.ts'
 import { LocalSampler, realOs, type SystemReader } from './sampler.ts'
+import { historyDirectory } from './speed/runtime.ts'
+import { runningWslHomes } from './speed/wsl.ts'
 import { createStar } from './star.ts'
 import { PowerShellHost } from './win-host.ts'
 import { WindowsOwners } from './win-owners.ts'
@@ -156,7 +158,15 @@ let monitor: FleetMonitor | null = null
 
 export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   await monitor?.stop()
-  monitor = await startFleetMonitor(orca, realDeps())
+  const [{ createScanner }, { createEngine }] = await Promise.all([import('./speed/sources.ts'), import('./speed/engine.ts')])
+  const home = os.homedir()
+  monitor = await startFleetMonitor(orca, {
+    ...realDeps(),
+    speed: {
+      createScanner, createEngine, home, directory: () => historyDirectory(home),
+      wslHomes: process.platform === 'win32' ? runningWslHomes : undefined
+    }
+  })
 }
 
 export async function deactivate(): Promise<void> {

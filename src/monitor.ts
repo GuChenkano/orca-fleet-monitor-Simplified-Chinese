@@ -15,6 +15,7 @@ import { openOwnPanel, pluginKeyFromPath, SHOW_COMMAND_ID } from './open-panel.t
 import { isPluginKey } from './bounds.ts'
 import { FleetPoller, LOCAL_ID } from './poller.ts'
 import { readSettings, type FleetSettings } from './settings.ts'
+import { SpeedRuntime, type SpeedDeps } from './speed/runtime.ts'
 import { STATUS_BAR_ID, statusBarView, type StatusBarView } from './status-bar.ts'
 // src/protocol.ts types `fleet.*` requests and posts; tsconfig includes it, nothing imports it.
 
@@ -69,6 +70,8 @@ export type MonitorDeps = {
   star?: StarSource | null
   /** Wall clock, epoch ms (process tables carry wall times); Date.now when not given. */
   wall?: () => number
+  /** Supplied by the plugin entry point. Fleet-only tools never access agent logs. */
+  speed?: SpeedDeps
 }
 
 /** A yes-or-no question that must not throw into a snapshot. */
@@ -118,7 +121,11 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
     orca.log(`fleet-monitor: ${message}`)
   }
 
-  let settings = readSettings(await orca.settings.get().catch(() => ({})))
+  const initial = await orca.settings.get().catch(() => ({}))
+  let settings = readSettings(initial)
+  let stopped = false
+  const speed = deps.speed ? new SpeedRuntime(deps.speed, deps.wall ?? deps.now) : null
+  void speed?.configure(initial)
   let cli = deps.resolveCli(settings.cliPath)
   if (cli.error) logOnce('cli', cli.error)
   const platform = deps.platform ?? process.platform
@@ -281,6 +288,7 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
         const notice = alerts.stopped(event)
         if (notice) void showAlert(notice)
       },
+      onSpeedLog: (id, lines, remoteNow) => speed?.receive(id, lines, remoteNow),
       log: (message) => logOnce(message.split(':')[0] ?? message, message)
     },
     settings
@@ -343,7 +351,10 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
   )
 
   const reloadSettings = async (): Promise<void> => {
-    const next = readSettings(await orca.settings.get().catch(() => ({})))
+    const raw = await orca.settings.get().catch(() => ({}))
+    if (stopped) return
+    void speed?.configure(raw)
+    const next = readSettings(raw)
     if (next.cliPath !== settings.cliPath) {
       cli = deps.resolveCli(next.cliPath)
       if (cli.error) logOnce('cli', cli.error)
@@ -353,6 +364,20 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
     syncPublishing()
   }
   disposables.push(orca.settings.onDidChange(() => void reloadSettings()))
+  if (speed) {
+    disposables.push(
+      orca.panels.handle('speed.snapshot', (input) => {
+        if (speed.paired) activePoller.heartbeat(true)
+        return speed.snapshot(input?.host, activePoller.entries(), deps.now())
+      }),
+      orca.panels.handle('speed.history', (input) => speed.history(input?.host, input?.source, activePoller.entries())),
+      orca.panels.handle('speed.enable', async () => {
+        await orca.settings.set('speedEnabled', true)
+        await reloadSettings()
+        return { enabled: speed.settings.enabled }
+      })
+    )
+  }
   // "Show Fleet Monitor", run by the status bar item. Orca stops a worker that registers a command
   // its manifest does not declare, so it is registered only when declared.
   if (deps.declaredCommands?.includes(SHOW_COMMAND_ID)) {
@@ -374,7 +399,7 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
 
   // The beacon has its own timer so a slow or hung CLI call never delays it.
   let seq = 0
-  let stopped = false
+  let speedSeq = 0
   let preparing = false
   const takeSample = (): void => {
     if (stopped) return
@@ -392,6 +417,8 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
       if (line) orca.log(line)
     }
     activePoller.onLocalSample()
+    const speedLine = speed?.publish(runId, ++speedSeq)
+    if (speedLine) orca.log(speedLine)
   }
   const sampleNow = (): void | Promise<void> => {
     const prepare = deps.sampler.prepare
@@ -421,7 +448,10 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
   const sampleTimer = deps.setInterval(() => void sampleNow(), BEACON_INTERVAL_MS)
   const processTimer = deps.setInterval(() => void publishProcesses(), PROCESS_INTERVAL_MS)
   syncPublishing()
-  const tickTimer = deps.setInterval(() => activePoller.tick(), TICK_MS)
+  const tickTimer = deps.setInterval(() => {
+    activePoller.tick()
+    void speed?.tick()
+  }, TICK_MS)
   activePoller.tick()
   scheduleStatus()
 
@@ -447,6 +477,7 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
       activePoller.stop()
       runner.stop()
       for (const d of disposables) d.dispose()
+      await speed?.stop()
     }
   }
 }

@@ -131,6 +131,8 @@ export type PollerDeps = {
   onMemoryReading?: (reading: MemoryReading) => void
   /** The reading that carries a machine's memory stopped arriving while that memory was elevated. */
   onMemoryLost?: (event: LostEvent) => void
+  /** Only from the paired machine's own Fleet log, with a known clock offset. */
+  onSpeedLog?: (id: string, lines: readonly unknown[], remoteNow: number) => void
   /** This computer's process lists (src/monitor.ts): when the newest was taken (worker clock),
    *  and the process using the most memory, last known, with when its figure was read. */
   localProcesses?: () => { takenAt: number | null; lastLargest: { largest: TopProcess; at: number } | null } | null
@@ -247,6 +249,7 @@ export class FleetPoller {
   private nameDue = 0
   private historyRev = 0
   private heartbeatAt = Number.NEGATIVE_INFINITY
+  private speedHeartbeatAt = Number.NEGATIVE_INFINITY
   private localRuntimeId: string | null = null
   private stopped = false
   /** When the poller's 1 s tick last ran, and when it last came after a long gap (sleep). */
@@ -272,10 +275,17 @@ export class FleetPoller {
   }
 
   /** A panel is open. Switching from slow to fast pulls every due read forward. */
-  heartbeat(): void {
+  heartbeat(speed = false): void {
     const now = this.deps.now()
     const wasFast = this.mode(now) === 'fast'
+    const openingSpeed = speed && now - this.speedHeartbeatAt > FAST_LINGER_MS
+    if (speed) this.speedHeartbeatAt = now
     this.heartbeatAt = now
+    if (openingSpeed && wasFast) {
+      for (const slot of this.slots.values()) {
+        if (slot.failures === 0 && slot.logFailures === 0) slot.due.beacon = Math.min(slot.due.beacon, now)
+      }
+    }
     if (!wasFast) {
       this.envDue = Math.min(this.envDue, now)
       for (const slot of this.slots.values()) {
@@ -468,6 +478,7 @@ export class FleetPoller {
 
   private beaconInterval(slot: Slot, now: number): number {
     const interval = this.intervalMs(now)
+    if (now - this.speedHeartbeatAt <= FAST_LINGER_MS) return Math.min(interval, BEACON_INTERVAL_MS)
     return this.mode(now) === 'slow' && this.alertFeed(slot) === 'beacon' ? Math.min(interval, ALERT_READ_MS) : interval
   }
 
@@ -848,6 +859,9 @@ export class FleetPoller {
     this.remerge(slot, assessed.fresh && assessed.advanced)
     if (latest) this.judgeBeacons(slot, records, latest, now)
     this.changed()
+    if (remoteNow !== null && logs.pluginKey === key && this.slots.get(slot.id) === slot) {
+      this.deps.onSpeedLog?.(slot.id, logs.lines, remoteNow)
+    }
   }
 
   /**

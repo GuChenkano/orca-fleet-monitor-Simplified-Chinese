@@ -1,6 +1,7 @@
 // The panel <-> worker contract, declared once so the worker type-checks against it.
 // The html panel (panel/*.mjs) follows the same names by hand.
 import type { FleetSnapshot, FleetUpdate, ProcessList } from './model.ts'
+import type { Daily, SpeedView } from './speed/types.ts'
 
 export {}
 
@@ -19,6 +20,9 @@ declare module 'orca' {
     /** One machine's processes: this computer's whole list (read while asked), or a paired Mac's
      *  newest top list. Counts as a heartbeat. */
     'fleet.processes': { input: { id: string }; output: ProcessList }
+    'speed.snapshot': { input: { host: string }; output: SpeedView }
+    'speed.history': { input: { host: string; source?: string }; output: { days: Daily[] } }
+    'speed.enable': { input: Record<string, never>; output: { enabled: boolean } }
   }
   // oxlint-disable-next-line typescript/consistent-type-definitions -- declaration merging needs an interface
   interface PluginPanelEvents {

@@ -4,8 +4,8 @@
   "execution": "trusted-worker",
   "id": "fleet-monitor",
   "name": "Fleet Monitor（简中）",
-  "version": "1.5.1",
-  "description": "在 Orca 侧栏实时查看本机和已配对服务器的 CPU 使用率、各核心负载、内存占用、交换空间及内存压力。基于 v1.5.1 的本地简体中文适配。",
+  "version": "1.5.2",
+  "description": "在 Orca 侧栏查看本机和已配对设备的 CPU、内存、网卡与进程。独立的 Agent 速度面板按需统计生成速率、用量、费用和额度。",
   "author": { "name": "mswdev" },
   "repository": "https://github.com/mswdev/orca-fleet-monitor",
   "license": "MIT",
@@ -49,6 +49,13 @@
         "title": "Fleet Monitor",
         "icon": "gauge",
         "entry": "panel/index.html",
+        "ui": "html"
+      },
+      {
+        "id": "agent-speed",
+        "title": "Agent 速度",
+        "icon": "zap",
+        "entry": "panel/speed/index.html",
         "ui": "html"
       }
     ],
@@ -224,6 +231,99 @@
         "key": "memoryAlerts",
         "title": "内存不足提醒",
         "description": "内存首次达到危急或连续两次达到紧张时发送桌面通知。持续危急时每 10 分钟提醒一次。设备在内存不足时失去响应也会通知。",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "speedEnabled",
+        "title": "Agent 速度 · 采集本机用量",
+        "description": "读取当前用户的 Agent 日志，包括 Orca 外的会话。首次启用会回溯可用历史。关闭后停止读取，设备监控和提醒照常运行。",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "speedShare",
+        "title": "Agent 速度 · 向配对设备分享",
+        "description": "本机采集开启时，每约 5 秒把本机项目简称、模型、阶段、匿名标识、速率、额度及用量和费用日汇总写入插件日志。配对设备可读，关闭后旧记录仍会保留到日志轮换。与“发布本机读数”分开控制。",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "speedPaired",
+        "title": "Agent 速度 · 接收配对设备统计",
+        "description": "开启采集后，通过 Fleet 现有的配对日志读取已开启分享的设备。历史按设备汇总，复制的会话可能重复计入历史。",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "speedSources",
+        "title": "Agent 速度 · 本机来源",
+        "description": "留空自动发现全部支持的来源。也可填写来源标识，用逗号分隔，例如 codex, claudeCode, claudeDesktop。",
+        "type": "string",
+        "default": "",
+        "placeholder": "自动发现",
+        "maxLength": 512
+      },
+      {
+        "key": "speedWsl",
+        "title": "Agent 速度 · 包含正在运行的 WSL",
+        "description": "仅在 Windows 上读取已运行的 WSL 发行版默认用户的日志，计入本机。不会主动启动已停止的发行版。",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "speedAccount",
+        "title": "Agent 速度 · 额度账号别名",
+        "description": "同一来源在多台设备使用同一账号时填相同别名，按最新额度合并。留空按设备区分。限 32 个字母、汉字、数字、短横线或下划线，请勿填写凭证或邮箱。",
+        "type": "string",
+        "default": "",
+        "maxLength": 32
+      },
+      {
+        "key": "speedHistory",
+        "title": "Agent 速度 · 在本机保留历史",
+        "description": "启用采集后长期保存按来源和设备划分的日汇总及本机响应指纹，不保存正文。Windows 优先使用 D:/Orca/data/fleet-monitor。关闭后不再读写，已有文件保留。",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "speedMinutes",
+        "title": "Agent 速度 · 曲线时长（分钟）",
+        "type": "integer",
+        "default": 5,
+        "minimum": 1,
+        "maximum": 5
+      },
+      {
+        "key": "speedRedline",
+        "title": "Agent 速度 · 表盘满刻度（tok/s）",
+        "type": "integer",
+        "default": 2000,
+        "minimum": 50,
+        "maximum": 2000
+      },
+      {
+        "key": "speedShowCost",
+        "title": "Agent 速度 · 显示费用估算",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "speedShowScore",
+        "title": "Agent 速度 · 显示表现评分",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "speedShowQuota",
+        "title": "Agent 速度 · 显示额度",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "speedShowNet",
+        "title": "Agent 速度 · 显示网卡流量",
+        "description": "使用 Fleet 已采集的整机默认网卡速率，包含其他应用的流量。",
         "type": "boolean",
         "default": true
       }
