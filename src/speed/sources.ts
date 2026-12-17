@@ -78,12 +78,14 @@ async function parser(ledger: Ledger, file: File, signal?: AbortSignal) {
 
 // Process one chunk at a time. Keep split UTF-8 sequences intact and discard
 // oversize lines through their next newline, even across writes and ticks.
-async function* readLines(ledger: Ledger, file: Info, cursor: Cursor, sessions: Map<string, Session>) {
+async function* readLines(ledger: Ledger, file: Info, cursor: Cursor, sessions: Map<string, Session>, signal?: AbortSignal) {
   const { path, source } = file
   const zipped = compressed.test(path)
-  const stream = path.endsWith('.zst') ? codexFrames(path, file.size)
-    : path.endsWith('.zstd') ? dshFrames(path, file.size, cursor, ledger.warnings)
-    : createReadStream(path, { start: cursor.offset, end: file.size - 1, highWaterMark: 128 * 1024 })
+  // A cold replay can be suspended at yield between two scans. Tie the file
+  // handle to the session too, so disabling collection closes it even then.
+  const stream = path.endsWith('.zst') ? codexFrames(path, file.size, signal)
+    : path.endsWith('.zstd') ? dshFrames(path, file.size, cursor, ledger.warnings, signal)
+    : createReadStream(path, { start: cursor.offset, end: file.size - 1, highWaterMark: 128 * 1024, signal })
   const reader = cursor.reader
   for await (const chunk of stream) {
     const data = chunk as Buffer
@@ -262,7 +264,7 @@ export function createScanner() {
         } else if (size > c.size || c.stream) {
           if (compressed.test(path) && !zlib.createZstdDecompress) ledger.warnings.add('当前环境无法读取 zstd 会话')
           else {
-            c.stream ??= readLines(ledger, file, c, sessions)
+            c.stream ??= readLines(ledger, file, c, sessions, signal)
             while (budget > 0 && !signal?.aborted && ledger.changed.size < 4096) {
               const chunk = await c.stream.next()
               if (chunk.done) {

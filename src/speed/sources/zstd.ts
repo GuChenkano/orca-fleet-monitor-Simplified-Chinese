@@ -4,10 +4,10 @@ import * as zlib from 'node:zlib'
 
 // Node's zstd decoder stops at the end of the first frame. Resume at bytesWritten,
 // including after skippable frames. Keep arbitrarily large rollouts streaming.
-export async function* codexFrames(path: string, size: number) {
+export async function* codexFrames(path: string, size: number, signal?: AbortSignal) {
   let offset = 0
   while (offset < size) {
-    const input = createReadStream(path, { start: offset, end: size - 1 })
+    const input = createReadStream(path, { start: offset, end: size - 1, signal })
     const decoder = zlib.createZstdDecompress({ chunkSize: 128 * 1024 })
     try {
       input.on('error', err => decoder.destroy(err)).pipe(decoder)
@@ -41,9 +41,9 @@ function frameSize(b: Buffer) {
   return 0
 }
 
-export async function* dshFrames(path: string, size: number, cursor: { offset: number }, warnings: Set<string>) {
+export async function* dshFrames(path: string, size: number, cursor: { offset: number }, warnings: Set<string>, signal?: AbortSignal) {
   let tail: Buffer = Buffer.alloc(0)
-  const input = createReadStream(path, { start: cursor.offset, end: size - 1 })
+  const input = createReadStream(path, { start: cursor.offset, end: size - 1, signal })
   for await (const chunk of input) {
     let data: Buffer = tail.length ? Buffer.concat([tail, chunk]) : chunk
     while (data.length) {

@@ -63,7 +63,8 @@ export async function locations(options: ScanOptions) {
   // Only the actual host home may use host overrides. An isolated home (including tests) stays isolated.
   const env = resolve(home) === resolve(homedir()) ? process.env : {}
   const data = env.XDG_DATA_HOME || join(home, '.local/share')
-  const config = process.platform === 'win32' ? env.APPDATA || join(home, 'AppData/Roaming')
+  const windows = process.platform === 'win32' && !home.startsWith('\\\\wsl.localhost\\')
+  const config = windows ? env.APPDATA || join(home, 'AppData/Roaming')
     : process.platform === 'darwin' ? join(home, 'Library/Application Support') : env.XDG_CONFIG_HOME || join(home, '.config')
   const orca = env.ORCA_USER_DATA_PATH || join(config, 'orca')
   const files: File[] = []
@@ -103,7 +104,7 @@ export async function locations(options: ScanOptions) {
   add('commandCode', join(env.HOME || home, '.commandcode/projects'))
   add('droid', join(home, '.factory/sessions'))
   add('zcode', join(env.ZCODE_DATA_BASE_DIR || home, '.zcode/cli/db/db.sqlite'))
-  add('devin', env.CHISEL_SESSION_DB || join(process.platform === 'win32' ? config : data, 'devin/cli/sessions.db'))
+  add('devin', env.CHISEL_SESSION_DB || join(windows ? config : data, 'devin/cli/sessions.db'))
   for (const edition of ['Qoder', 'QoderCN']) add('qoder', join(config, edition, 'SharedClientCache/cache/db/local.db'))
   if (active('antigravity')) {
     for (const name of ['antigravity-cli', 'antigravity', 'antigravity-ide']) add('antigravity', join(home, '.gemini', name, 'conversations'))
@@ -180,8 +181,7 @@ export async function* discover(roots: Awaited<ReturnType<typeof locations>>, si
     visited.add(root.path)
     const { source } = root
     const stack = ['']
-    let count = 0
-    while (stack.length && count < 20_000) {
+    while (stack.length) {
       const prefix = stack.pop()!
       const children = await entries(join(root.path, prefix), signal)
       if (signal?.aborted) return []
@@ -193,7 +193,6 @@ export async function* discover(roots: Awaited<ReturnType<typeof locations>>, si
           stack.push(name + '/')
         } else if (e.isFile() && transcripts[source].test(name)) {
           page.push({ source, path: join(root.path, name) })
-          count++
           if (page.length >= 512) {
             // A resumed page belongs to the new scan's cancellation scope.
             signal = yield page

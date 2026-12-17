@@ -1,12 +1,16 @@
 // End-to-end metrics with an in-memory scanner. No user home or paired host.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { appendFile, mkdir, mkdtemp, readdir, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import zlib from 'node:zlib'
 import { createEngine } from '../src/speed/engine.ts'
 import { SpeedRuntime } from '../src/speed/runtime.ts'
 import { createScanner } from '../src/speed/sources.ts'
+import { locations } from '../src/speed/sources/discovery.ts'
 import { cost, dailyTotals } from '../panel/speed/metrics.mjs'
 import { agentRows, historyRows, sourceRows } from '../panel/speed/rows.mjs'
 import { installFakeDom } from './fake-dom.ts'
@@ -208,4 +212,62 @@ test('a simulated running WSL home uses repeated scans past 160 files and is can
   assert.equal(probes, 2)
   assert.equal(view().today.requests, 0)
   await monitor.stop()
+})
+
+test('disabling between two cold batches closes the suspended file without another scan', async t => {
+  const home = await temporaryHome(t)
+  const dir = join(home, '.codex/sessions')
+  await mkdir(dir, { recursive: true })
+  const timestamp = new Date(now).toISOString()
+  const text = Array.from({ length: 6400 }, (_, i) => JSON.stringify({ type: 'token_usage_record', timestamp,
+    payload: { response_id: String(i), usage: { output_tokens: 1 } } }) + '\n').join('')
+  await writeFile(join(dir, 'partial.jsonl'), text)
+  const opened = t.mock.method(fs, 'createReadStream')
+  syncBuiltinESMExports()
+  try {
+    const monitor = new SpeedRuntime({ home, directory: () => home, createScanner, createEngine }, () => now)
+    await monitor.configure({ ...enabled, speedHistory: false, speedSources: 'codex' })
+    const stream = opened.mock.calls[0].result
+    assert.equal(stream.destroyed, false)
+    await monitor.configure({ speedEnabled: false })
+    assert.equal(stream.destroyed, true)
+    assert.equal(opened.mock.calls.length, 1)
+  } finally {
+    opened.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('Linux configuration roots are retained when Windows constructs WSL database paths', async () => {
+  if (process.platform !== 'win32') return
+  // These three adapters only construct paths in locations(), without probing the filesystem.
+  const home = '\\\\wsl.localhost\\Fictional\\home\\test'
+  const { dirs, files } = await locations({ home, now, sources: ['devin', 'qoder', 'openbitfun'] })
+  assert.ok(files.some(f => f.path === join(home, '.local/share/devin/cli/sessions.db')))
+  assert.ok(files.some(f => f.path === join(home, '.config/Qoder/SharedClientCache/cache/db/local.db')))
+  assert.equal(dirs[0].path, join(home, '.config/openbitfun/data/token_usage/records'))
+})
+
+test('missing native SQLite and Zstd only skip the affected stores', async t => {
+  const home = await temporaryHome(t)
+  const dir = join(home, '.codex/sessions')
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'opencode.db'), 'unused')
+  await writeFile(join(dir, 'archived.jsonl.zst'), 'unused')
+  await writeFile(join(dir, 'plain.jsonl'), JSON.stringify({ timestamp: new Date(now).toISOString(),
+    type: 'token_usage_record', payload: { response_id: 'plain', usage: { output_tokens: 40 } } }) + '\n')
+  const builtin = process.getBuiltinModule
+  const descriptor = Object.getOwnPropertyDescriptor(zlib, 'createZstdDecompress')
+  t.mock.method(process, 'getBuiltinModule', key => key === 'node:sqlite' ? undefined : builtin(key))
+  Object.defineProperty(zlib, 'createZstdDecompress', { value: undefined })
+  syncBuiltinESMExports()
+  try {
+    const batch = await createScanner().scan({ home, now, sources: ['codex', 'opencode'], roots: { opencode: [dir] } })
+    assert.deepEqual(batch.responses.map(r => r.output), [40])
+    assert.match(batch.warnings.join(' '), /SQLite/)
+    assert.match(batch.warnings.join(' '), /zstd/)
+  } finally {
+    Object.defineProperty(zlib, 'createZstdDecompress', descriptor)
+    syncBuiltinESMExports()
+  }
 })
