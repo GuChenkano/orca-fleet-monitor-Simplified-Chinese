@@ -366,6 +366,10 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
   disposables.push(orca.settings.onDidChange(() => void reloadSettings()))
   if (speed) {
     disposables.push(
+      orca.panels.handle('speed.open', async () => {
+        await openOwnPanel(runner.run, PLUGIN_ID, deps.workerFile ?? null, 'agent-speed')
+        return { opened: true }
+      }),
       orca.panels.handle('speed.snapshot', (input) => {
         if (speed.paired) activePoller.heartbeat(true)
         return speed.snapshot(input?.host, activePoller.entries(), deps.now())

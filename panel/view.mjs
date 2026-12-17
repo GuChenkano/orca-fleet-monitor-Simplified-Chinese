@@ -18,6 +18,7 @@ import {
   toActivityModel
 } from './activity.mjs'
 import { chartSlot, createCharts } from './chart-view.mjs'
+import { mountSpeedCard } from './speed/card.mjs'
 import { frameOf } from './charts.mjs'
 import { copyText, h, morphChildren, s, selectText } from './dom.mjs'
 import { FIRST_VERSIONED, HISTORY_SLOTS, INSTALL_SOURCE, MAX_CORES_DRAWN, SLOT_MS, toFleet } from './fleet-binding.mjs'
@@ -1010,6 +1011,9 @@ function detail(m, ui, now, act, list, fahrenheit) {
     if (m.lost) sections.push(lostSection(m, now))
     if (warning) sections.push(warning)
     sections.push(cpuSection(m, now), memorySection(m, now, act?.suggest ?? null))
+    if (ui.canSpeed) sections.push(h('section', {
+      class: 'fm-section fm-speed', 'aria-label': 'Agent Speed', 'data-key': 'speed', 'data-island': ''
+    }))
     if (m.workspaces.length > 0) sections.push(workspacesSection(m))
     if (m.install) sections.push(installRow(m, ui))
     const facts = systemFacts(m, fahrenheit)
@@ -1061,7 +1065,9 @@ export function mountFleetView(
   let screen = null
   /** Counts changes of screen, so each knows whether it is still the newest. */
   let navSeq = 0
+  let speedCard = null
   const ui = {
+    canSpeed: typeof binding.watchSpeed === 'function' && typeof binding.openSpeed === 'function',
     canOpenExternal: typeof openExternal === 'function',
     /** The binding can ask the worker to star; whether this computer can is the fleet's `canStar`. */
     canStar: typeof binding?.star === 'function',
@@ -1197,6 +1203,11 @@ export function mountFleetView(
     motion.settle(root, { moved: same })
     syncFields()
     watch(machine, act)
+    const slot = root.querySelector('.fm-speed')
+    if (slot !== (speedCard?.slot ?? null)) {
+      speedCard?.stop()
+      speedCard = slot ? { slot, stop: mountSpeedCard(slot, machine, binding) } : null
+    }
     cardDrag?.sync()
   }
 
@@ -1608,6 +1619,7 @@ export function mountFleetView(
   }
 
   doc.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented) return
     if (event.key === 'Escape') {
       // A drag first: Escape puts the card back where it was.
       if (cardDrag.cancel()) {
@@ -1665,6 +1677,7 @@ export function mountFleetView(
     showTab: (tab) => selectTab(tab, false, false),
     dispose() {
       stop(ticker)
+      speedCard?.stop()
       ui.watch?.stop()
       ui.watch = null
       cardDrag.dispose()

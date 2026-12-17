@@ -64,77 +64,9 @@ header { display: flex; align-items: center; color: var(--quiet); font-size: 12p
 #enable:disabled { opacity: .6; cursor: wait; }
 #enable-error, #lag { color: var(--warn); }
 
-/* Speedometer */
-.hero {
-  display: flex;
-  align-items: center;
-  gap: 21px;
-  padding: 22px 0 16px;
-  --tint: light-dark(color-mix(in oklab, var(--heat) 62%, #002b54), var(--heat));
-}
-#gauge {
-  flex: 0 0 112px;
-  position: relative;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  color: var(--tint);
-  background:
-    radial-gradient(ellipse at 38% 30%, #ffffff1a, transparent 58%),
-    linear-gradient(light-dark(#fff, #1b2030), light-dark(#e7ebf3, #090b10) 94%);
-  box-shadow:
-    inset 0 1px 2px light-dark(#fff, #ffffff38), inset 0 4px 12px #0000000e,
-    0 0 0 1px light-dark(#00000012, #ffffff16), 0 4px 14px light-dark(#142a402b, #0007),
-    0 0 28px color-mix(in srgb, var(--heat) calc(10% + 22% * var(--intensity)), transparent);
-}
-#gauge > svg { display: block; width: 100%; overflow: visible; }
-.unlit { fill: light-dark(#00000014, #ffffff12); }
-.tick { fill: light-dark(#00000038, #ffffff60); }
-#segments rect { transition: opacity .45s ease; }
-.leading { filter: drop-shadow(0 0 3px var(--heat)); }
-#vehicle { stroke: currentColor; filter: drop-shadow(0 0 1px color-mix(in srgb, var(--heat) 30%, transparent)); }
-#vehicle .accent { stroke: light-dark(#ce8500, #fff7d6); }
-#vehicle .flame { fill: currentColor; fill-opacity: .3; }
-#vehicle .core { fill: light-dark(#ffb020, #fff7d6); stroke: none; }
-#road { opacity: .46; stroke-dasharray: 19 23 5 8; animation: drive var(--pace) linear infinite; }
-@keyframes drive { to { stroke-dashoffset: 55; } }
-.parked #scene { opacity: .6; }
-.parked #road, .parked .flame, .parked .core { display: none; }
-#dots { position: absolute; bottom: 14px; inset-inline: 0; display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 8px; }
-#dots i { height: 4px; width: 4px; border-radius: 50%; }
-.speed { min-width: 0; }
-.reading { display: flex; align-items: baseline; gap: 8px; color: var(--quiet); }
-#rate { font-size: clamp(37px, 12.2vw, 44px); line-height: 1.14; letter-spacing: -1px; font-weight: 700; color: var(--ink); }
-#tier { color: var(--tint); font-weight: 650; margin: 3px 0 2px; }
-#activity { font-size: 12px; color: var(--quiet); }
-
-/* Live chart */
 .live { padding-top: 12px; }
 .live h2 { margin-right: 0; }
-#estimate { font-size: 11.5px; }
-#estimate::before { content: ''; display: inline-block; width: 15px; border-top: 2px dotted var(--dim); margin: 0 5px 3px 0; }
-#minutes {
-  margin-left: auto; display: flex; padding: 2px; border-radius: 7px;
-  background: var(--shade); border: 1px solid var(--hair);
-}
-#minutes button { min-width: 41px; line-height: 22px; border-radius: 4px; font-size: 11.5px; }
-#minutes [aria-pressed="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--hair); color: var(--ink); font-weight: 600; }
-#plot { position: relative; margin-top: 13px; height: 96px; cursor: crosshair; touch-action: pan-y; user-select: none; }
-#plot svg, #network svg { width: 100%; height: 100%; display: block; overflow: visible; }
-.gridline { stroke: var(--hair); stroke-width: .75; }
-#plot span, #cursor { position: absolute; color: var(--quiet); font-size: 10px; pointer-events: none; }
-#ceiling { top: 0; left: 0; }
-#peak-line {
-  inset-inline: 0; text-align: right; border-bottom: 1px dashed #e879f9;
-  transform: translateY(-100%); line-height: 14px;
-}
-#chart-empty { top: 45%; inset-inline: 0; text-align: center; font-size: 12px !important; }
-#cursor { height: 100%; bottom: 0; width: 1px; background: var(--quiet); }
-#cursor i { position: absolute; top: var(--point); left: 50%; transform: translate(-50%, -50%); border: 2px solid var(--surface); width: 9px; height: 9px; border-radius: 50%; background: var(--quiet); }
-#plot #tooltip {
-  top: -2px; transform: translateX(-50%); background: var(--surface); border: 1px solid var(--hair);
-  border-radius: 4px; padding: 2px 5px; font-size: 10.5px; white-space: nowrap;
-}
-
+#network svg { width: 100%; display: block; overflow: visible; }
 /* Sources and quota windows */
 #host { font-size: 11.5px; border-radius: 4px; max-width: 53%; text-overflow: ellipsis; }
 #host option { background: var(--surface); color: var(--ink); }

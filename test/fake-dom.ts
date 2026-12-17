@@ -204,6 +204,29 @@ export class FakeElement extends FakeNode {
     return this.hasAttribute('disabled')
   }
 
+  set disabled(value: boolean) {
+    if (value) this.setAttribute('disabled', '')
+    else this.removeAttribute('disabled')
+  }
+
+  get hidden(): boolean {
+    return this.hasAttribute('hidden')
+  }
+
+  set hidden(value: boolean) {
+    if (value) this.setAttribute('hidden', '')
+    else this.removeAttribute('hidden')
+  }
+
+  readonly classList = {
+    toggle: (token: string, force: boolean) => {
+      const classes = new Set((this.getAttribute('class') ?? '').split(/\s+/).filter(Boolean))
+      if (force) classes.add(token)
+      else classes.delete(token)
+      this.setAttribute('class', [...classes].join(' '))
+    }
+  }
+
   getAttribute(name: string): string | null {
     return this.attrs.get(name) ?? null
   }
@@ -225,6 +248,11 @@ export class FakeElement extends FakeNode {
 
   append(...children: (FakeNode | string)[]): void {
     for (const child of children) this.insertBefore(typeof child === 'string' ? this.ownerDocument.createTextNode(child) : child, null)
+  }
+
+  replaceChildren(...children: FakeNode[]): void {
+    this.textContent = ''
+    this.append(...children)
   }
 
   insertBefore(node: FakeNode, ref: FakeNode | null): FakeNode {

@@ -1,6 +1,7 @@
 // A stand-in for the `window.orca` an Orca panel frame gets, answering the panel's requests with
 // the invented sample fleet. Only what the Fleet Monitor panel uses is here.
 import { sampleSnapshot } from './sample-fleet.mjs'
+import { sampleSpeed } from './speed-sample.mjs'
 
 /**
  * state: live | empty | connecting | loading (never answers) | error (worker unreachable)
@@ -49,6 +50,12 @@ export function createFakeOrca({ state = 'live', live = false, now = () => Date.
     plugin: {
       request(name, input) {
         requests.push({ name, input })
+        if (name === 'speed.snapshot') return Promise.resolve({ ...sampleSpeed(new URLSearchParams()),
+          selected: input.host, hosts: [{ id: input.host, online: true, ageMs: 0 }] })
+        if (name === 'speed.open') {
+          location.href = '../speed-panel-preview.html'
+          return Promise.resolve({ opened: true })
+        }
         if (name === 'fleet.snapshot') {
           if (state === 'loading') return new Promise(() => {})
           if (state === 'error') return Promise.reject(Object.assign(new Error('The plugin worker is not running'), { code: 'unavailable' }))

@@ -1,18 +1,21 @@
 import { h, morphChildren } from '../dom.mjs'
-import { setupGauge, setupPlot, drawNetwork } from './charts.mjs'
+import { drawNetwork } from './charts.mjs'
+import { createLiveReadout } from './live.mjs'
 import { compact, cost, rateText, sourceInfo, time } from './metrics.mjs'
 import { agentRows, costRows, historyRows, hostOptions, sourceRows } from './rows.mjs'
 
 const byId = id => document.getElementById(id)
 const plugin = window.orca?.plugin
-const drawGauge = setupGauge(document.querySelector('.hero'))
-const drawPlot = setupPlot(byId('plot'))
+const live = createLiveReadout()
+const chart = document.querySelector('.live')
+chart.before(live.hero)
+chart.querySelector('header').append(live.estimate, live.minutes)
+chart.append(live.plot)
 const picker = byId('host')
 const days = byId('days')
 const notice = byId('notice')
 let host = 'all'
 let frame
-let minutes
 let expanded = false
 let timer
 let busy = false
@@ -32,15 +35,8 @@ function renderAgents() {
   button.setAttribute('aria-expanded', String(expanded))
 }
 
-function renderPlot() {
-  for (const option of byId('minutes').children) {
-    option.setAttribute('aria-pressed', String(Number(option.value) === minutes))
-  }
-  drawPlot(frame, minutes)
-}
-
 function render(view) {
-  const { enabled, settings, today, sources, generating, tools, rate, estimatedShare } = view
+  const { enabled, settings, today, sources } = view
   byId('consent').hidden = enabled
   byId('dashboard').hidden = !enabled
   const status = view.loading && enabled ? ['正在读取用量记录…', ...view.warnings] : view.warnings
@@ -51,7 +47,6 @@ function render(view) {
     frame = null
     return
   }
-  if (frame?.settings.minutes !== settings.minutes) minutes = settings.minutes
   frame = view
   host = view.selected
   const { labels, stale, lag } = hostOptions(view)
@@ -62,15 +57,8 @@ function render(view) {
   byId('lag').textContent = lag
   byId('lag').title = stale.join('\n')
 
-  const sampled = today.requests > 0 || today.peak > 0 || rate > 0 || view.series.some(v => v > 0)
   const measured = today.requests > 0
-  byId('rate').textContent = sampled ? rateText(rate, false) : '–'
-  byId('activity').textContent = `生成中 ${generating} · 工具 ${tools}`
-  drawGauge(view)
-  if (!sampled) byId('tier').textContent = view.loading ? '读取中' : '等待数据'
-  byId('estimate').hidden = estimatedShare <= 0
-  byId('estimate').title = `当前速度中约 ${Math.round(estimatedShare * 100)}% 为估算，回应完成后按实测值校正。`
-  renderPlot()
+  live.update(view)
   morphChildren(byId('source-list'), sourceRows(view))
   renderAgents()
 
@@ -127,11 +115,6 @@ picker.addEventListener('change', () => {
   host = picker.value
   expanded = false
   refresh()
-})
-byId('minutes').addEventListener('click', event => {
-  if (event.target.tagName !== 'BUTTON') return
-  minutes = Number(event.target.value)
-  renderPlot()
 })
 byId('expand').addEventListener('click', () => {
   expanded = !expanded

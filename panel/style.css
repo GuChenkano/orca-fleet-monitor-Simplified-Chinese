@@ -760,6 +760,82 @@ body {
   font-size: 11px;
   color: var(--fm-muted-fg);
 }
+
+/* Device overview uses the same gauge and chart as the Agent Speed panel. */
+.fm-speed {
+  --ink: var(--fm-card-fg);
+  --quiet: var(--fm-muted-fg);
+  --dim: var(--fm-muted-fg);
+  --surface: var(--fm-card);
+  --hair: var(--fm-border);
+  --shade: var(--fm-muted);
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.fm-speed .fm-section-head { align-items: center; }
+.fm .fm-speed-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: -3px -4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--quiet);
+  background: none;
+  cursor: pointer;
+}
+.fm .fm-speed-open:hover { color: var(--ink); background: var(--shade); }
+.fm-speed .fm-note { line-height: 1.6; overflow-wrap: anywhere; }
+.fm-speed .hero { padding: 2px 0 12px 3px; gap: 16px; }
+.fm-speed #gauge { flex-basis: 74px; }
+.fm-speed #dots { bottom: 9px; }
+.fm-speed .reading { gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.fm-speed #rate { font: 600 28px/1.1 var(--fm-mono); }
+.fm-speed #tier { font-size: 12px; }
+.fm-speed #activity, .fm-speed #estimate { font-size: 11px; }
+.fm-speed-controls, .fm-speed-sources { display: flex; align-items: center; gap: 6px; }
+.fm-speed-sources { min-width: 0; font-size: 12px; }
+.fm-speed-sources i { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.fm-speed-sources span:first-of-type { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fm-speed-sources span + span { color: var(--quiet); font-size: 11px; }
+.fm-speed #minutes button {
+  color: var(--quiet);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 0 4px;
+  min-width: 36px;
+  line-height: 19px;
+  font-size: 11px;
+}
+.fm-speed #minutes button:hover { color: var(--ink); }
+.fm-speed #minutes [aria-pressed='true'] { background: var(--surface); color: var(--ink); }
+.fm-speed #plot { margin-top: 6px; }
+.fm-speed #plot:focus-visible { outline: 2px solid var(--fm-ring); outline-offset: 2px; }
+.fm-speed #plot #tooltip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.fm-speed-daily {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+  font-size: 11px;
+  color: var(--quiet);
+}
+.fm-speed-daily dd { margin: 3px 0 0; font: 600 12px var(--fm-mono); color: var(--ink); }
+.fm-speed-daily + p { margin-top: 8px; }
+@container (width < 290px) {
+  .fm-speed-daily:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; }
+  .fm-speed .hero { gap: 12px; }
+  .fm-speed #gauge { flex-basis: 64px; }
+  .fm-speed #rate { font-size: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fm-speed #road { animation: none; }
+  .fm-speed #segments rect { transition: none; }
+}
 .fm-chart {
   min-width: 0;
 }

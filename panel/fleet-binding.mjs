@@ -320,18 +320,26 @@ export function createFleetBinding(orca, options = {}) {
    */
   function watchProcesses(id, listener, opts = {}) {
     const intervalMs = finite(opts.intervalMs) && opts.intervalMs >= 1_000 ? opts.intervalMs : id === 'local' ? PROCESS_POLL_MS.local : PROCESS_POLL_MS.remote
+    return watchVisible(() => processes(id), listener, intervalMs)
+  }
+
+  function watchSpeed(host, listener) {
+    return watchVisible(() => plugin.request('speed.snapshot', { host }, { timeoutMs: REQUEST_TIMEOUT_MS }).catch(() => null), listener, 1_000)
+  }
+
+  function watchVisible(read, listener, intervalMs) {
     let stopped = false
     let inFlight = false
     const ask = () => {
       if (stopped || disposed || inFlight || !isVisible()) return
       inFlight = true
-      processes(id)
+      read()
         .then((answer) => {
-          if (stopped || disposed) return
+          if (stopped || disposed || !isVisible()) return
           try {
             listener(answer)
           } catch (err) {
-            console.error('process view failed', err)
+            console.error('device view failed', err)
           }
         })
         .finally(() => {
@@ -358,6 +366,8 @@ export function createFleetBinding(orca, options = {}) {
     star,
     processes,
     watchProcesses,
+    watchSpeed,
+    openSpeed: () => plugin.request('speed.open', {}, { timeoutMs: 22_000 }),
     subscribe(listener) {
       listeners.add(listener)
       listener(view())

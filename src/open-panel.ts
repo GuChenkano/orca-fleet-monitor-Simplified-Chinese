@@ -62,12 +62,12 @@ export function chooseOwnKey(candidates: readonly Listed[], pathKey: string | nu
 
 /** Shows this plugin's panel in Orca's right sidebar. Throws when it cannot (Orca then says the
  *  command failed); never brings the window forward, as `orca plugin open` never does. */
-export async function openOwnPanel(run: CommandRunner, pluginId: string, workerFile: string | null): Promise<void> {
+export async function openOwnPanel(run: CommandRunner, pluginId: string, workerFile: string | null, panel: 'fleet' | 'agent-speed' = PANEL_ID): Promise<void> {
   const pathKey = workerFile ? pluginKeyFromPath(workerFile, pluginId) : null
   const list = await run(['plugin', 'list', '--json'], { timeoutMs: 10_000 })
   const key = chooseOwnKey(listed(list.stdout, list.stderr, pluginId), pathKey, pluginId)
   if (!key) throw new Error('在 `orca plugin list` 中找不到 Fleet Monitor')
-  const opened = await run(['plugin', 'open', key, '--panel', PANEL_ID, '--json'], { timeoutMs: 10_000 })
+  const opened = await run(['plugin', 'open', key, '--panel', panel, '--json'], { timeoutMs: 10_000 })
   const envelope = parseEnvelope(opened.stdout, opened.stderr)
   if (!envelope.ok) throw new Error(`执行 orca plugin open 失败：${envelope.message}`)
 }

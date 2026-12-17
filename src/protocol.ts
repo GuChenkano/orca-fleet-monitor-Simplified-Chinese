@@ -20,6 +20,7 @@ declare module 'orca' {
     /** One machine's processes: this computer's whole list (read while asked), or a paired Mac's
      *  newest top list. Counts as a heartbeat. */
     'fleet.processes': { input: { id: string }; output: ProcessList }
+    'speed.open': { input: Record<string, never>; output: { opened: boolean } }
     'speed.snapshot': { input: { host: string }; output: SpeedView }
     'speed.history': { input: { host: string; source?: string }; output: { days: Daily[] } }
     'speed.enable': { input: Record<string, never>; output: { enabled: boolean } }

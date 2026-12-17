@@ -2,6 +2,7 @@
 // MachineState (src/model.ts) plus its history in columns; toFleet() turns a view into the
 // panel's model, shaped like the design's sample FLEET object.
 import type { CliInfo, FleetMode, FleetThresholds, HealthLevel, HealthThresholds, HistoryColumns, MachineView, ProcessList } from '../src/model.ts'
+import type { SpeedView } from '../src/speed/types.ts'
 
 export const HEARTBEAT_MS: number
 export const HISTORY_SLOTS: number
@@ -47,6 +48,8 @@ export type FleetBinding = {
   /** Asks for one machine's processes now and every `intervalMs` while the panel is visible;
    *  returns a function that stops it. */
   watchProcesses(id: string, listener: (answer: ProcessList | { state: 'error'; error: string; machineId: string }) => void, options?: { intervalMs?: number }): () => void
+  watchSpeed(host: string, listener: (view: SpeedView | null) => void): () => void
+  openSpeed(): Promise<{ opened: boolean }>
   /** Calls `listener` at once with the current view, then after every change. */
   subscribe(listener: (view: FleetView) => void): () => void
   dispose(): void

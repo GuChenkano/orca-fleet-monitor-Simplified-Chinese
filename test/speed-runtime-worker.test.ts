@@ -72,9 +72,9 @@ async function mount(settings: Record<string, JsonValue> = {}, speed?: SpeedDeps
   return { time, mounted, cli, api, monitor, scans: () => scans, allowKey: () => { match = true } }
 }
 
-test('1.5.2 keeps Fleet capabilities and entry, with explicit native opt-ins for Agent Speed', () => {
+test('1.5.3 keeps Fleet capabilities and entry, with explicit native opt-ins for Agent Speed', () => {
   const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
-  assert.equal(manifest.version, '1.5.2')
+  assert.equal(manifest.version, '1.5.3')
   assert.equal(manifest.id, 'fleet-monitor')
   assert.deepEqual(manifest.contributes.panels.map((p: { id: string; entry: string }) => [p.id, p.entry]),
     [['fleet', 'panel/index.html'], ['agent-speed', 'panel/speed/index.html']])
@@ -82,6 +82,17 @@ test('1.5.2 keeps Fleet capabilities and entry, with explicit native opt-ins for
   const defaults = Object.fromEntries(manifest.contributes.settings.map((s: { key: string; default: unknown }) => [s.key, s.default]))
   assert.equal(defaults.beacon, true)
   for (const key of ['speedEnabled', 'speedShare', 'speedPaired', 'speedWsl']) assert.equal(defaults[key], false)
+})
+
+test('a press in Fleet opens the local speed panel without granting collection', async () => {
+  const t = await mount()
+  assert.deepEqual(await t.mounted.request('speed.open', {}, { panel: 'fleet' }), { opened: true })
+  assert.deepEqual(t.cli.calls.map(c => c.args), [
+    ['plugin', 'list', '--json'], ['plugin', 'open', 'local.fleet-monitor', '--panel', 'agent-speed', '--json']
+  ])
+  assert.equal((await t.mounted.request('speed.snapshot', { host: 'local' })).enabled, false)
+  assert.equal(t.scans(), 0)
+  await t.mounted.deactivate()
 })
 
 test('native enable only starts collection, independently toggles sharing, and leaves Fleet running on disable', async () => {
