@@ -29,14 +29,15 @@ for (const name of ['workbuddy', 'workbuddyAi', 'codebuddyCode']) {
   transcripts[name] = /^(?!cloud\/)[^/]+\/(?:[^/]+\/subagents\/)?[^/]+\.jsonl$/
 }
 
-export async function smallFile(path: string, limit = 1 << 20) {
+export async function smallFile(path: string, limit = 1 << 20, signal?: AbortSignal) {
+  if (signal?.aborted) return ''
   const s = await lstat(path).catch(() => null)
   if (!s?.isFile() || s.size > limit) return ''
-  return (await readFile(path, 'utf8').catch(() => '')).replace(/^\uFEFF/, '')
+  return (await readFile(path, { encoding: 'utf8', signal }).catch(() => '')).replace(/^\uFEFF/, '')
 }
 
-export async function document(path: string, limit?: number): Promise<Row | undefined> {
-  const data = await smallFile(path, limit)
+export async function document(path: string, limit?: number, signal?: AbortSignal): Promise<Row | undefined> {
+  const data = await smallFile(path, limit, signal)
   if (!data) return
   try {
     const doc = JSON.parse(data)
@@ -44,13 +45,10 @@ export async function document(path: string, limit?: number): Promise<Row | unde
   } catch { /* a whole-document writer may still be replacing its snapshot */ }
 }
 
-async function entries(dir: string) {
+export async function entries(dir: string, signal?: AbortSignal) {
+  if (signal?.aborted) return []
   const stat = await lstat(dir).catch(() => null)
-  return stat?.isDirectory() ? readdir(dir, { withFileTypes: true }).catch(() => []) : []
-}
-
-async function folders(dir: string) {
-  return (await entries(dir)).filter(e => e.isDirectory()).map(e => join(dir, e.name))
+  return stat?.isDirectory() && !signal?.aborted ? readdir(dir, { withFileTypes: true }).catch(() => []) : []
 }
 
 export function wants(options: ScanOptions, source: string) {
@@ -58,7 +56,10 @@ export function wants(options: ScanOptions, source: string) {
 }
 
 export async function locations(options: ScanOptions) {
-  const { home, roots = {} } = options
+  const { home, roots = {}, signal } = options
+  async function folders(dir: string) {
+    return (await entries(dir, signal)).filter(e => e.isDirectory()).map(e => join(dir, e.name))
+  }
   // Only the actual host home may use host overrides. An isolated home (including tests) stays isolated.
   const env = resolve(home) === resolve(homedir()) ? process.env : {}
   const data = env.XDG_DATA_HOME || join(home, '.local/share')
@@ -126,7 +127,7 @@ export async function locations(options: ScanOptions) {
   if (active('openclaw') || active('codex')) {
     const base = env.OPENCLAW_HOME || home
     const states = env.OPENCLAW_STATE_DIR ? [env.OPENCLAW_STATE_DIR]
-      : (await entries(base)).filter(e => e.isDirectory() && /^\.openclaw(?:-(?!default$)[a-z0-9][a-z0-9_-]{0,63})?$/i.test(e.name)).map(e => join(base, e.name))
+      : (await entries(base, signal)).filter(e => e.isDirectory() && /^\.openclaw(?:-(?!default$)[a-z0-9][a-z0-9_-]{0,63})?$/i.test(e.name)).map(e => join(base, e.name))
     for (const state of [...states, ...roots.openclaw ?? []]) {
       const agents = basename(state) === 'openclaw-agent.sqlite' ? [resolve(state, '..')]
         : basename(state) === 'agent' ? [state] : (await folders(join(state, 'agents'))).filter(p => !basename(p).startsWith('.')).map(p => join(p, 'agent'))
@@ -144,6 +145,7 @@ export async function locations(options: ScanOptions) {
     const source = key === 'claudeDesktop' ? 'claudeCode' : key
     if (!active(source) || source === 'openclaw' || source === 'hermes') continue
     for (const path of paths) {
+      if (signal?.aborted) break
       if (!path) continue
       if (source === 'openbitfun') {
         add(source, join(path, 'data/token_usage/records'), join(path, 'records'))
@@ -169,7 +171,8 @@ export async function locations(options: ScanOptions) {
 }
 
 // Yield in pages. A large archive cannot monopolize a tick or create unbounded stat requests.
-export async function* discover(roots: Awaited<ReturnType<typeof locations>>) {
+export async function* discover(roots: Awaited<ReturnType<typeof locations>>, signal?: AbortSignal):
+  AsyncGenerator<File[], File[], AbortSignal | undefined> {
   const visited = new Set<string>()
   let page = roots.files.slice()
   for (const root of roots.dirs) {
@@ -180,7 +183,8 @@ export async function* discover(roots: Awaited<ReturnType<typeof locations>>) {
     let count = 0
     while (stack.length && count < 20_000) {
       const prefix = stack.pop()!
-      const children = await entries(join(root.path, prefix))
+      const children = await entries(join(root.path, prefix), signal)
+      if (signal?.aborted) return []
       for (const e of children) {
         if (e.name.startsWith('.') || /^(auth|credentials?|accounts?|tokens?)\./i.test(e.name)) continue
         const name = prefix + e.name
@@ -191,7 +195,9 @@ export async function* discover(roots: Awaited<ReturnType<typeof locations>>) {
           page.push({ source, path: join(root.path, name) })
           count++
           if (page.length >= 512) {
-            yield page
+            // A resumed page belongs to the new scan's cancellation scope.
+            signal = yield page
+            if (signal?.aborted) return []
             page = []
           }
         }

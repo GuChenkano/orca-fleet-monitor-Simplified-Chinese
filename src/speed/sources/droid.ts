@@ -52,13 +52,14 @@ export class Droid extends Session {
     }
   }
 
-  async allocate() {
-    const doc = await document(this.owner.replace(/\.jsonl$/, '.settings.json'))
+  async allocate(signal?: AbortSignal) {
+    const doc = await document(this.owner.replace(/\.jsonl$/, '.settings.json'), undefined, signal)
     if (!doc) return
     const fallback = tag(doc.effectiveFactoryRouterModel?.modelId) || (str(doc.model).toLowerCase() === 'auto' ? '' : tag(doc.model))
     this.agent.model ||= fallback
     if (object(doc.tokenUsage)) {
-      const parent = this.parent && await document(join(dirname(this.owner), this.parent + '.settings.json'))
+      const parent = this.parent && await document(join(dirname(this.owner), this.parent + '.settings.json'), undefined, signal)
+      if (signal?.aborted) return
       const own = counters.map(k => Math.max(0, count(doc.tokenUsage[k]) - (parent ? count(parent.tokenUsage?.[k]) : 0)))
       own[4] = Math.min(own[4], own[3])
       own.forEach((n, i) => {

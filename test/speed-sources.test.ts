@@ -1,11 +1,15 @@
 // Synthetic transcripts only, always in isolated homes. No models, accounts or network.
 import { assert, test } from 'orca/testing'
+import fs from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
+import { mock } from 'node:test'
 import { appendFile, copyFile, mkdir, mkdtemp, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { zstdCompressSync } from 'node:zlib'
 import { createScanner } from '../src/speed/sources.ts'
+import type { Batch } from '../src/speed/types.ts'
 
 const now = Date.now()
 const stamp = (ms: number) => new Date(now + ms).toISOString()
@@ -25,6 +29,71 @@ async function put(path: string, contents: string | Buffer) {
   await mkdir(dirname(path), { recursive: true })
   await writeFile(path, contents)
 }
+
+// Abort on a real, in-flight directory or metadata lookup. A timer would race
+// the filesystem and could pass without ever reaching the intended reader.
+async function cancelAt(home: string, path: string, scan: (signal: AbortSignal) => Promise<Batch>) {
+  const controller = new AbortController()
+  const original = fs.lstat
+  const later: string[] = []
+  const spy = mock.method(fs, 'lstat', (name: string) => {
+    const result = original(name)
+    if (controller.signal.aborted && name.startsWith(home)) later.push(name)
+    if (name === path) controller.abort()
+    return result
+  })
+  syncBuiltinESMExports()
+  try {
+    const batch = await scan(controller.signal)
+    assert.ok(controller.signal.aborted)
+    assert.deepEqual(later, [])
+    assert.deepEqual(batch, { responses: [], agents: [], quotas: [], warnings: [] })
+  } finally {
+    spy.mock.restore()
+    syncBuiltinESMExports()
+  }
+}
+
+test('cancel during discovery stops descending and re-enable immediately finds every session', () => sample(async home => {
+  const root = join(home, '.codex/sessions')
+  for (const id of ['a', 'b']) await put(join(root, id, 'log.jsonl'), lines(usage(-1000, id)))
+  const scanner = createScanner()
+  const opts = { home, now, sources: ['codex'] }
+  await cancelAt(home, root, signal => scanner.scan({ ...opts, signal }))
+  assert.equal((await scanner.scan(opts)).responses.length, 2)
+  assert.equal((await scanner.scan(opts)).responses.length, 0)
+}))
+
+test('cancel within an OpenBitFun day preserves only undelivered requests on re-enable', () => sample(async home => {
+  const root = join(home, 'projects/app/sessions')
+  const file = join(home, 'records/2026-01-01.json')
+  const records = ['prior', 'a', 'b', 'c'].map((id, i) => ({
+    session_id: id, timestamp: stamp(-1000 + i), input_tokens: 12, output_tokens: i + 1,
+  }))
+  for (const { session_id } of records) {
+    await put(join(root, session_id, 'metadata.json'), JSON.stringify({ sessionId: session_id, workspacePath: '/p/' + session_id }))
+  }
+  await put(file, JSON.stringify({ records: records.slice(0, 1) }))
+  const scanner = createScanner()
+  const opts = { home, now, sources: ['openbitfun'], roots: { openbitfun: [home] } }
+  assert.deepEqual((await scanner.scan(opts)).responses.map(r => r.project), ['prior'])
+  await put(file, JSON.stringify({ records }))
+  await cancelAt(home, join(root, 'b/metadata.json'), signal => scanner.scan({ ...opts, signal }))
+  assert.deepEqual((await scanner.scan(opts)).responses.map(r => r.project).sort(), ['a', 'b', 'c'])
+  assert.equal((await scanner.scan(opts)).responses.length, 0)
+}))
+
+test('Codex quotas use the reading account or an empty alias for per-host grouping', () => sample(async home => {
+  await put(join(home, '.codex/sessions/log.jsonl'), lines(usage(-1200, 'r'), codex(-1000, 'event_msg', {
+    type: 'token_count', rate_limits: { primary: { used_percent: 12, window_minutes: 300 } },
+  })))
+  for (const account of [undefined, '', 'team']) {
+    const batch = await createScanner().scan({ home, now, account, sources: ['codex'] })
+    assert.equal(batch.quotas[0].account, account ?? '')
+    assert.equal(batch.responses[0].account ?? '', batch.quotas[0].account)
+    assert.equal(batch.agents[0].account ?? '', batch.quotas[0].account)
+  }
+}))
 
 test('system and Orca Codex homes, paginated history, tools, mailbox timing, and newest quota snapshot', () => sample(async home => {
   const data = process.platform === 'win32' ? 'AppData/Roaming' : process.platform === 'darwin' ? 'Library/Application Support' : '.config'
@@ -235,6 +304,7 @@ test('bounded cold scan resumes at a chunk boundary, skips credentials, and resp
   const first = await scanner.scan({ home, now })
   assert.equal(first.responses.length, 1)
   assert.ok(first.warnings.some(s => s.includes('分批')))
+  assert.equal((await scanner.scan({ home, now, signal: AbortSignal.abort() })).responses.length, 0)
   const second = await scanner.scan({ home, now })
   assert.equal(second.responses.length, 1)
   assert.notEqual(first.responses[0].key, second.responses[0].key)

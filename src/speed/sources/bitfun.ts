@@ -1,7 +1,6 @@
 // OpenBitFun ledger and accepted-round timing. agent-speed METRICS §4.21 (MIT, © 2026 zoefix).
-import { lstat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { document } from './discovery.ts'
+import { document, entries } from './discovery.ts'
 import { count, list, ms, project, Session, str, tag, timestamp, tokens } from './session.ts'
 import type { Ledger, Row } from './session.ts'
 
@@ -15,7 +14,7 @@ export class BitFun {
     this.homes = homes
   }
 
-  async read(path: string, doc: Row) {
+  async read(path: string, doc: Row, signal?: AbortSignal) {
     const groups = new Map<string, Row[]>()
     for (const record of list(doc.records)) {
       const id = str(record.session_id)
@@ -27,23 +26,23 @@ export class BitFun {
     const folders = this.folders ?? new Map<string, string>()
     if (!this.folders) for (const home of this.homes) {
       const root = join(home, 'projects')
-      if (!(await lstat(root).catch(() => null))?.isDirectory()) continue
-      for (const dir of await readdir(root, { withFileTypes: true }).catch(() => [])) {
+      for (const dir of await entries(root, signal)) {
+        if (signal?.aborted) return
         if (!dir.isDirectory()) continue
         const base = join(root, dir.name, 'sessions')
-        if (!(await lstat(base).catch(() => null))?.isDirectory()) continue
-        for (const session of await readdir(base, { withFileTypes: true }).catch(() => [])) {
+        for (const session of await entries(base, signal)) {
           if (session.isDirectory() && !folders.has(session.name)) {
             folders.set(session.name, join(base, session.name))
           }
         }
       }
     }
+    if (signal?.aborted) return
     this.folders = folders
     for (const [id, records] of groups) {
       const s = new Session(this.ledger, 'openbitfun', path + '#' + id)
       const dir = folders.get(id)
-      const meta = dir && await document(join(dir, 'metadata.json'), 16 << 20)
+      const meta = dir && await document(join(dir, 'metadata.json'), 16 << 20, signal)
       const info = meta && meta.sessionId === id ? meta : {}
       const child = info.sessionKind === 'subagent' || info.relationship?.kind === 'subagent'
       s.identify(id, child && info.relationship?.parentSessionId)
@@ -54,13 +53,13 @@ export class BitFun {
       const wanted = new Set(records.map(r => str(r.turn_id)))
       if (last) wanted.add(last.turnId)
       const turns = new Map<string, Row[]>()
-      if (dir && (!meta || meta.sessionId === id) && (await lstat(join(dir, 'turns')).catch(() => null))?.isDirectory()) {
+      if (dir && (!meta || meta.sessionId === id)) {
         const folder = join(dir, 'turns')
-        const names = (await readdir(folder).catch(() => [])).filter(x => /^turn-\d{4,}\.json$/.test(x))
+        const names = (await entries(folder, signal)).map(e => e.name).filter(x => /^turn-\d{4,}\.json$/.test(x))
           .sort((a, b) => Number(b.slice(5, -5)) - Number(a.slice(5, -5)))
         for (const name of names) {
-          if (!wanted.size) break
-          const turn = await document(join(folder, name), 64 << 20)
+          if (!wanted.size || signal?.aborted) break
+          const turn = await document(join(folder, name), 64 << 20, signal)
           if (!turn || !wanted.delete(turn.turnId)) continue
           const rounds = list(turn.modelRounds)
           turns.set(turn.turnId, rounds.map(r => ({ id: r.id, count: r.attemptCount, latency: r.ttftMs,
@@ -72,6 +71,7 @@ export class BitFun {
           }
         }
       }
+      if (signal?.aborted) return
       for (const r of records) {
         const ctx = r.token_details?.openbitfunModelRequest
         const request = ctx?.version === 1 && str(ctx.attemptId).trim() ? ctx : undefined

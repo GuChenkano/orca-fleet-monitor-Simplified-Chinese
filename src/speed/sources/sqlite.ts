@@ -72,7 +72,7 @@ export class DatabaseReader {
     if (file.source === 'antigravity') this.agy = new Antigravity(ledger, file.source, file.path)
   }
 
-  async read(wal: boolean): Promise<boolean> {
+  async read(wal: boolean, signal?: AbortSignal): Promise<boolean> {
     const { path, source } = this.file
     const sqlite = process.getBuiltinModule('node:sqlite')
     if (!sqlite) {
@@ -82,6 +82,7 @@ export class DatabaseReader {
     // A cold WAL database opened with mode=ro alone can create -shm/-wal. Never
     // create either. If the writer is between creating the two, wait for it.
     if (wal && !(await lstat(path + '-shm').catch(() => null))?.isFile()) return false
+    if (signal?.aborted) return false
     const uri = pathToFileURL(path).href + (wal ? '?mode=ro' : '?mode=ro&immutable=1')
     const db = new sqlite.DatabaseSync(uri, { readOnly: true })
     try {

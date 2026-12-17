@@ -44,7 +44,7 @@ export class Codex extends Session {
       if (windows.has(kind)) continue
       const resetsAt = Number.isFinite(w.resets_at) ? w.resets_at * 1000
         : Number.isFinite(w.resets_in_seconds) ? observedAt + w.resets_in_seconds * 1000 : null
-      windows.set(kind, { source: 'codex', account: ledger.account || 'local', minutes: kind, observedAt, resetsAt,
+      windows.set(kind, { source: 'codex', account: ledger.account, minutes: kind, observedAt, resetsAt,
         percent: Math.max(0, Math.min(w.used_percent, 100)) })
     }
     if (windows.size) ledger.quotas = [...windows.values()].sort((a, b) => a.minutes - b.minutes)

@@ -39,10 +39,10 @@ async function stat(path: string) {
   return { size: info.size, mtime: info.mtimeMs, identity: info.dev + ':' + info.ino + ':' + info.birthtimeMs }
 }
 
-async function inspect(file: File) {
+async function inspect(file: File, signal?: AbortSignal) {
   const { source, path } = file
   const info = await stat(path)
-  if (!info) return
+  if (!info || signal?.aborted) return
   const sidecar = database.test(path) ? path + '-wal'
     : source === 'droid' ? path.replace(/\.jsonl$/, '.settings.json')
     : source === 'grokBuild' ? join(dirname(path), 'summary.json') : ''
@@ -52,7 +52,7 @@ async function inspect(file: File) {
 
 type Info = NonNullable<Awaited<ReturnType<typeof inspect>>>
 
-async function parser(ledger: Ledger, file: File) {
+async function parser(ledger: Ledger, file: File, signal?: AbortSignal) {
   const { source, path } = file
   const Parser = readers[source as keyof typeof readers]
   if (!Parser) return
@@ -61,16 +61,16 @@ async function parser(ledger: Ledger, file: File) {
   if (s instanceof Pi && source !== 'commandCode' && await stat(dir + '.jsonl')) s.identify('', dir + '.jsonl')
   if (s instanceof Gemini) {
     const folder = dirname(basename(dir) === 'chats' ? dir : dirname(dir))
-    s.agent.project = project(await smallFile(join(folder, '.project_root'), 8192)) || project(folder)
+    s.agent.project = project(await smallFile(join(folder, '.project_root'), 8192, signal)) || project(folder)
   }
   if (s instanceof Kimi) {
     const id = basename(dir)
     s.identify(dir, id !== 'main' ? join(dirname(dir), 'main') : undefined)
-    const state = await document(join(dir, 'state.json'))
+    const state = await document(join(dir, 'state.json'), undefined, signal)
     s.agent.project = project(state?.cwd)
   }
   if (s instanceof Grok) {
-    const summary = await document(join(dir, 'summary.json'))
+    const summary = await document(join(dir, 'summary.json'), undefined, signal)
     if (summary) s.summary(summary)
   }
   return s
@@ -167,7 +167,6 @@ export function createScanner() {
     }
     ledger.cutoff = now - 600_000
     ledger.sources = options.sources
-    ledger.changed.clear()
     ledger.warnings.clear()
     const candidates = new Map<string, File>()
     // A mass copy or extraction can mark an entire archive as recent.
@@ -182,11 +181,11 @@ export function createScanner() {
     if (!pages && now >= nextDiscovery && !signal?.aborted) {
       const roots = await locations(options)
       bitfun = new BitFun(ledger, roots.bitfun)
-      pages = discover(roots)
+      pages = discover(roots, signal)
       nextDiscovery = now + 10_000
     }
     if (pages && queue.size < 512 && !signal?.aborted) {
-      const page = await pages.next()
+      const page = await pages.next(signal)
       if (page.done) pages = undefined
       for (const f of page.value) candidates.set(f.path, f)
     }
@@ -196,7 +195,8 @@ export function createScanner() {
     const pending = Array.from(candidates.values())
     const work: Info[] = []
     for (let i = 0; i < pending.length && !signal?.aborted; i += 32) {
-      const stats = await Promise.all(pending.slice(i, i + 32).map(inspect))
+      const stats = await Promise.all(pending.slice(i, i + 32).map(f => inspect(f, signal)))
+      if (signal?.aborted) break
       for (const [j, file] of stats.entries()) {
         const path = pending[i + j].path
         const c = cursors.get(path)
@@ -242,20 +242,21 @@ export function createScanner() {
           await c?.stream?.return(0)
           if (c?.reader && ledger.agents.get(c.reader.agent.id) === c.reader.agent) ledger.agents.delete(c.reader.agent.id)
           c = { identity, size: 0, mtime, extra, checked: now, offset: 0, partial: [], length: 0 }
-          cursors.set(path, c)
           if (database.test(path)) c.db = new DatabaseReader(ledger, file)
-          else c.reader = await parser(ledger, file)
+          else c.reader = await parser(ledger, file, signal)
+          if (signal?.aborted) break
+          cursors.set(path, c)
         }
         c.checked = now
         let pendingDb = false
         if (c.db) {
-          pendingDb = !await c.db.read(extra !== '')
+          pendingDb = !await c.db.read(extra !== '', signal)
         } else if (path.endsWith('.json')) {
           if (size > 64 * MiB) ledger.warnings.add('已跳过过大的会话快照')
           else {
-            const doc = await document(path, 64 * MiB)
+            const doc = await document(path, 64 * MiB, signal)
             if (doc && c.reader instanceof Gemini) c.reader.read(doc)
-            if (doc && source === 'openbitfun') await bitfun.read(path, doc)
+            if (doc && source === 'openbitfun') await bitfun.read(path, doc, signal)
             budget -= size
           }
         } else if (size > c.size || c.stream) {
@@ -272,6 +273,7 @@ export function createScanner() {
             }
           }
         }
+        if (signal?.aborted) break
         if (!c.stream) {
           // An incomplete plain line stays on disk between writes. Re-read just
           // that line on growth rather than pinning a large buffer per file.
@@ -283,8 +285,8 @@ export function createScanner() {
           c.size = size
           c.extra = extra
           c.mtime = mtime
-          if (c.reader instanceof Droid) await c.reader.allocate()
-          if (!pendingDb) queue.delete(path)
+          if (c.reader instanceof Droid) await c.reader.allocate(signal)
+          if (!pendingDb && !signal?.aborted) queue.delete(path)
         }
         if (c.reader) ledger.observe(c.reader.agent)
         if (c.db && source !== 'antigravity' || mtime >= now - 120_000 ||
@@ -295,6 +297,21 @@ export function createScanner() {
         queue.delete(path)
         cursors.delete(path)
       }
+    }
+    if (signal?.aborted) {
+      // The caller discards this batch. Keep unsent readings and queued work,
+      // and rediscover any page that was only partly polled.
+      pages = undefined
+      nextDiscovery = 0
+      for (const path of queue.keys()) {
+        const c = cursors.get(path)
+        if (!c?.stream) continue
+        await c.stream.return(0)
+        c.stream = undefined
+        if (compressed.test(path)) cursors.delete(path)
+        else c.size = c.offset
+      }
+      return { responses: [], agents: [], quotas: [], warnings: [] }
     }
     for (const [id, a] of ledger.agents) if (a.lastLineMs < ledger.cutoff) ledger.agents.delete(id)
     for (const [id, s] of sessions) if (s.agent.lastLineMs < ledger.cutoff) sessions.delete(id)
@@ -308,9 +325,10 @@ export function createScanner() {
       if (row.parentId && !ledger.agents.has(row.parentId)) row.parentId = null
       return row
     })
+    const responses = [...ledger.changed.values()].filter(r => wants(options, r.source))
+    ledger.changed.clear()
     return {
-      responses: [...ledger.changed.values()].filter(r => wants(options, r.source)),
-      agents,
+      responses, agents,
       quotas: ledger.quotas.filter(q => wants(options, q.source)), warnings: [...ledger.warnings],
     }
   }
