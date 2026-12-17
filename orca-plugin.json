@@ -291,8 +291,7 @@
         "title": "Agent 速度 · 曲线时长（分钟）",
         "type": "integer",
         "default": 5,
-        "minimum": 1,
-        "maximum": 5
+        "enum": [1, 2, 5]
       },
       {
         "key": "speedRedline",

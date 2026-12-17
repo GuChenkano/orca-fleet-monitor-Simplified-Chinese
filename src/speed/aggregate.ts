@@ -58,7 +58,7 @@ export function aggregate(now: number, hosts: Contribution[]): Frame {
     }
     for (const agent of frame.agents) {
       const prefix = id + '/'
-      agents.push({ ...agent, host: name, id: prefix + agent.id, parentId: agent.parentId ? prefix + agent.parentId : null })
+      agents.push({ ...agent, host: id, id: prefix + agent.id, parentId: agent.parentId ? prefix + agent.parentId : null })
     }
     for (const row of frame.sources) {
       let group = sources.get(row.source)
@@ -67,7 +67,9 @@ export function aggregate(now: number, hosts: Contribution[]): Frame {
     }
     for (const quota of frame.quotas) {
       const key = [quota.source, quota.account || '@' + id, quota.minutes].join('/')
-      if ((quotas.get(key)?.observedAt ?? -1) < quota.observedAt) quotas.set(key, quota)
+      if ((quotas.get(key)?.observedAt ?? -1) < quota.observedAt) {
+        quotas.set(key, hosts.length > 1 && !quota.account ? { ...quota, account: name } : quota)
+      }
     }
   }
   if (rate > today.peak) {

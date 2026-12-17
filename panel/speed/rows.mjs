@@ -27,6 +27,7 @@ function quota(q, now, showCost, distinguish) {
   const level = percent >= 95 ? 'critical' : percent >= 80 ? 'high' : ''
   const title = [
     q.account, `${label} 已用 ${Math.round(percent)}%`, used + cap,
+    showCost && next && !cap && '计价数据或样本不足，暂不估算额度上限',
     next && `${dateTime.format(q.resetsAt)} 重置`, `更新于 ${dateTime.format(q.observedAt)}`,
     pace != null && `本窗口已过 ${Math.round(pace)}%`
   ].filter(Boolean).join(' · ')

@@ -204,7 +204,7 @@ test('paired machines use one copy of measured live intervals, latest aliases an
   assert.deepEqual(all.net, { rx: 21, tx: 4, history: [21, 25] })
   const single = speed.snapshot(remote.id, entries(now), now)
   assert.equal(single.rate, 10)
-  assert.equal(single.agents[0]?.host, remote.name)
+  assert.equal(single.agents[0]?.host, remote.id)
   assert.deepEqual(single.net, { rx: 11, tx: 2, history: [11, 13] })
   assert.doesNotMatch(speed.publish('local', 2)!, /远端工程|raw-account|hidden-agent-key/)
   now += SPEED_TTL + 1

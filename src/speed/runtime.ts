@@ -29,8 +29,7 @@ export function speedSettings(raw: Record<string, unknown>) {
   const names = typeof raw.speedSources === 'string' ? raw.speedSources.trim() : ''
   const sources = names.split(/[,，\s]+/).filter(Boolean)
   const account = typeof raw.speedAccount === 'string' ? raw.speedAccount.trim() : ''
-  const integer = (value: unknown, min: number, max: number): number =>
-    typeof value === 'number' && Number.isInteger(value) ? Math.max(min, Math.min(max, value)) : max
+  const redline = raw.speedRedline
   return {
     enabled: raw.speedEnabled === true,
     share: raw.speedShare === true,
@@ -42,7 +41,8 @@ export function speedSettings(raw: Record<string, unknown>) {
       persist: raw.speedHistory !== false
     },
     display: {
-      minutes: integer(raw.speedMinutes, 1, 5), redline: integer(raw.speedRedline, 50, 2000),
+      minutes: raw.speedMinutes === 1 || raw.speedMinutes === 2 ? raw.speedMinutes : 5,
+      redline: typeof redline === 'number' && Number.isInteger(redline) ? Math.max(50, Math.min(2000, redline)) : 2000,
       showCost: raw.speedShowCost !== false, showScore: raw.speedShowScore !== false,
       showQuota: raw.speedShowQuota !== false, showNet: raw.speedShowNet !== false
     }
@@ -171,7 +171,7 @@ export class SpeedRuntime {
       batch.agents.push(...s.wslBatch.agents)
       batch.quotas.push(...s.wslBatch.quotas)
       s.engine.ingest(batch)
-      s.engine.frame(now)
+      const { today } = s.engine.frame(now)
       s.warnings = [...batch.warnings, ...s.wslBatch.warnings]
       rememberMeasurements(s.measurements, batch.responses, now)
       const date = localDay(now)
@@ -179,6 +179,7 @@ export class SpeedRuntime {
         s.history.local(batch.responses, s.engine.history(), this.deps.createEngine)
         this.refreshDays(s, date)
       }
+      s.history.observePeak(s.today, today)
       if (now >= s.flushDue) {
         s.flushDue = now + 30_000
         void s.history.flush()
@@ -195,18 +196,23 @@ export class SpeedRuntime {
     const frame = s.engine.frame(now)
     const sources = new Map(frame.sources.map(row => [row.source, row]))
     // Keep today's stored contributions visible during replay and after a
-    // transcript rotates away. Live rates always come from the fresh engine.
-    if (s.date === localDay(now)) {
-      for (const day of s.today) {
-        const live = sources.get(day.source)
-        sources.set(day.source, { ...sumDays([day], day.date, day.source), rate: live?.rate ?? 0 })
-      }
+    // transcript rotates away. History peaks are fleet-wide on a machine,
+    // whereas a live source row must retain its own engine peak.
+    const date = localDay(now)
+    const stored = s.date === date ? s.today : []
+    for (const day of stored) {
+      const live = sources.get(day.source)
+      sources.set(day.source, {
+        ...sumDays([day], date, day.source), rate: live?.rate ?? 0, peak: live?.peak ?? 0, peakAt: live?.peakAt ?? null
+      })
     }
     const rows = Array.from(sources.values())
-    const today = sumDays(rows, localDay(now), 'all')
-    if (frame.today.peak > today.peak) {
-      today.peak = frame.today.peak
-      today.peakAt = frame.today.peakAt
+    const today = sumDays(rows, date, 'all')
+    for (const d of [frame.today, ...stored]) {
+      if (d.peak > today.peak) {
+        today.peak = d.peak
+        today.peakAt = d.peakAt
+      }
     }
     const quotas = frame.quotas.map(q => ({ ...q, account: this.settings.scan.account }))
     return { ...frame, sources: rows, today, quotas }

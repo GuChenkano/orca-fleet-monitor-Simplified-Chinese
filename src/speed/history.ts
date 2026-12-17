@@ -89,15 +89,16 @@ export class SpeedHistory {
       const date = localDay(r.endMs)
       const key = date + '/' + r.source
       const before = this.owner.get(id)
-      changed.add(key)
+      changed.add(date)
       if (before) this.baseline.get(before)?.pending.delete(id)
       if (before !== key) {
         if (before) {
-          changed.add(before)
+          const oldDate = before.split('/')[0]!
+          changed.add(oldDate)
           const old = this.keys.get(before)!
           old.delete(id)
           if (!old.size) this.rows.get(LOCAL)?.delete(before)
-          this.dirty.add(before.split('/')[0]!)
+          this.dirty.add(oldDate)
         }
         this.owner.set(id, key)
         let ids = this.keys.get(key)
@@ -117,7 +118,9 @@ export class SpeedHistory {
     const extras = new Map(this.extra?.history().map(row => [dayKey(row), row]))
     for (const row of days) {
       const key = dayKey(row)
-      if (!changed.has(key)) continue
+      // METRICS §8 repeats the overall daily peak on every source. A new
+      // response can change the peak for the other sources on that date.
+      if (!changed.has(row.date)) continue
       const saved = this.baseline.get(key)
       if (saved?.pending.size) {
         const extra = extras.get(key)
@@ -126,6 +129,16 @@ export class SpeedHistory {
         const old = saved?.row
         this.put(LOCAL, old && old.peak > row.peak ? { ...row, peak: old.peak, peakAt: old.peakAt } : row)
       }
+    }
+  }
+
+  // A new in-flight estimate can set a peak between completed responses.
+  observePeak(rows: Daily[], today: Daily): void {
+    for (const row of rows) {
+      if (today.peak <= row.peak) continue
+      row.peak = today.peak
+      row.peakAt = today.peakAt
+      this.dirty.add(row.date)
     }
   }
 

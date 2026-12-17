@@ -177,11 +177,14 @@ export class SpeedPeer {
     this.at = Math.min(now, latest.time - offset)
     const days: Daily[] = []
     for (const packet of packets.reverse()) {
-      const { series, estimated, sources } = packet.frame
+      const { series, estimated, sources, today } = packet.frame
       const last = Math.floor(packet.time / 1000)
       for (let i = 0; i < series.length; i++) this.buckets.set(last + 1 - series.length + i, [series[i]!, estimated[i]!])
       for (const m of packet.measurements) this.measurements.set(m.id, m)
-      days.push(...packet.days, ...sources)
+      days.push(...packet.days)
+      for (const source of sources) {
+        if (source.requests) days.push({ ...source, peak: today.peak, peakAt: today.peakAt })
+      }
     }
     for (const second of this.buckets.keys()) if (second < Math.floor(latest.time / 1000) - 299) this.buckets.delete(second)
     for (const [id, m] of this.measurements) if (m.end < latest.time - WINDOW) this.measurements.delete(id)
