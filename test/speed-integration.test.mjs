@@ -1,11 +1,12 @@
 // End-to-end metrics with an in-memory scanner. No user home or paired host.
 import assert from 'node:assert/strict'
-import { mkdtemp, readdir, rmdir, unlink } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readdir, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createEngine } from '../src/speed/engine.ts'
 import { SpeedRuntime } from '../src/speed/runtime.ts'
+import { createScanner } from '../src/speed/sources.ts'
 import { cost, dailyTotals } from '../panel/speed/metrics.mjs'
 import { agentRows, historyRows, sourceRows } from '../panel/speed/rows.mjs'
 import { installFakeDom } from './fake-dom.ts'
@@ -36,14 +37,22 @@ function runtime(home, batches, quotas = []) {
   }, () => now)
 }
 
-test('real engine → history and panel preserve source peaks, price coverage and same-day cold replay', async t => {
+async function temporaryHome(t) {
   const home = await mkdtemp(join(tmpdir(), 'fleet-metrics-'))
   t.after(async () => {
-    const path = join(home, 'speed-v1')
-    for (const file of await readdir(path)) await unlink(join(path, file))
-    await rmdir(path)
+    for (const folder of await readdir(home)) {
+      const path = folder === '.codex' ? join(home, folder, 'sessions') : join(home, folder)
+      for (const file of await readdir(path)) await unlink(join(path, file))
+      await rmdir(path)
+      if (folder === '.codex') await rmdir(join(home, folder))
+    }
     await rmdir(home)
   })
+  return home
+}
+
+test('real engine → history and panel preserve source peaks, price coverage and same-day cold replay', async t => {
+  const home = await temporaryHome(t)
   const dom = installFakeDom()
   t.after(() => dom.restore())
   const yesterday = { ...a, key: 'old', startMs: a.startMs - 86_400_000, endMs: a.endMs - 86_400_000 }
@@ -101,4 +110,102 @@ test('two real engines deduplicate matched live intervals, keep per-host days an
   assert.equal(local.publish('local', 2), null)
   assert.deepEqual(local.history('all', undefined, entries), { days: [] })
   await peer.stop()
+})
+
+test('real scanner drains a large archive serially and replay never counts a copy beyond the 65536-key window', async t => {
+  const home = await temporaryHome(t)
+  const dir = join(home, '.codex/sessions')
+  await mkdir(dir, { recursive: true })
+  const timestamp = new Date(now - 86_400_000).toISOString()
+  const line = i => JSON.stringify({ type: 'token_usage_record', timestamp,
+    payload: { thread_id: 'old', response_id: 'item-' + i, usage: { input_tokens: 5, output_tokens: 1 } }
+  }) + '\n'
+  const count = 65_537
+  const file = join(dir, 'a.jsonl')
+  const copy = join(dir, 'b.jsonl')
+  await writeFile(file, Array.from({ length: count }, (_, i) => line(i)).join(''))
+  await writeFile(copy, line(0))
+  const settings = { ...enabled, speedSources: 'codex' }
+  for (const run of [0, 1]) {
+    if (run) await appendFile(copy, line(count))
+    let scans = 0
+    let signal
+    const monitor = new SpeedRuntime({ home, directory: () => home, createEngine, createScanner() {
+      const scanner = createScanner()
+      return { scan: options => {
+        scans++
+        signal = options.signal
+        return scanner.scan(options)
+      } }
+    } }, () => now)
+    await monitor.configure(settings)
+    assert.equal(scans, 1)
+    assert.ok(monitor.snapshot('local', entries, now).warnings.includes('正在分批读取历史会话'))
+    if (run) assert.equal(monitor.history('local', undefined, entries).days[0].requests, count)
+    while (scans < 32 && monitor.snapshot('local', entries, now).warnings.length) {
+      const previous = scans
+      await Promise.all([monitor.tick(), monitor.tick()])
+      assert.equal(scans, previous + 1)
+    }
+    assert.ok(scans > 2 && scans < 32)
+    assert.deepEqual(monitor.snapshot('local', entries, now).warnings, [])
+    const [day] = monitor.history('local', undefined, entries).days
+    await monitor.stop()
+    assert.equal(signal.aborted, true)
+    const before = scans
+    await monitor.tick()
+    assert.equal(scans, before)
+    assert.equal(day.requests, count + run)
+    assert.equal(day.output, count + run)
+    assert.equal(day.usd, null)
+    assert.equal(day.unpriced, count + run)
+  }
+})
+
+test('unlinked quotas remain separate across hosts even for the same source and window', async () => {
+  const settings = { ...enabled, speedAccount: '', speedHistory: false, speedShare: true, speedPaired: true }
+  const first = runtime('', [[a]], [{ ...quota, account: '' }])
+  const second = runtime('', [[b]], [{ ...quota, account: '', percent: 44 }])
+  await first.configure(settings)
+  await second.configure(settings)
+  first.receive('peer', [{ line: second.publish('remote', 1) }], now)
+  assert.deepEqual(first.snapshot('all', entries, now).quotas.map(q => [q.account, q.percent]),
+    [['桌面', 15], ['测试机', 44]])
+  await first.stop()
+  await second.stop()
+})
+
+test('a simulated running WSL home uses repeated scans past 160 files and is cancelled on opt-out', async t => {
+  const home = await temporaryHome(t)
+  const dir = join(home, '.codex/sessions')
+  await mkdir(dir, { recursive: true })
+  const timestamp = new Date(now).toISOString()
+  for (let i = 0; i < 161; i++) {
+    const item = { type: 'token_usage_record', timestamp,
+      payload: { response_id: 'wsl-' + i, usage: { output_tokens: 3 } } }
+    await writeFile(join(dir, i + '.jsonl'), JSON.stringify(item) + '\n')
+  }
+  let time = now
+  let probes = 0
+  let signal
+  const monitor = new SpeedRuntime({
+    home: join(home, 'empty'), directory: () => home, createScanner, createEngine,
+    wslHomes: async current => { signal = current; probes++; return [home] }
+  }, () => time)
+  const settings = { ...enabled, speedHistory: false, speedSources: 'codex' }
+  await monitor.configure(settings)
+  assert.equal(probes, 0)
+  await monitor.configure({ ...settings, speedWsl: true })
+  const view = () => monitor.snapshot('local', entries, time)
+  assert.equal(view().today.requests, 160)
+  assert.ok(view().warnings.length)
+  time += 5000
+  await monitor.tick()
+  assert.equal(view().today.requests, 161)
+  assert.deepEqual(view().warnings, [])
+  await monitor.configure(settings)
+  assert.equal(signal.aborted, true)
+  assert.equal(probes, 2)
+  assert.equal(view().today.requests, 0)
+  await monitor.stop()
 })

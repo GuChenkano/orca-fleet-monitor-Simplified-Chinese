@@ -13,8 +13,9 @@ const latest = Date.parse('9999-12-29T23:59:59.999Z')
 export function createEngine() {
   const ledger = createLedger()
   const quota = createQuotaLedger()
-  // A bounded FIFO for key ownership and revisions (METRICS 3.4), separate from the live window.
-  const records = new Map<string, Sample>()
+  // Keep full revisions for 65,536 keys (METRICS 3.4). After eviction retain only
+  // the scanner's anonymous key so a late archive copy cannot inflate daily totals.
+  const records = new Map<string, Sample | null>()
   const fifo: string[] = []
   let next = 0
   const recent = new Map<string, Sample>()
@@ -28,6 +29,7 @@ export function createEngine() {
     for (const r of batch.responses) {
       if (!(r.endMs >= earliest && r.endMs <= latest)) continue
       const old = records.get(r.key)
+      if (old === null) continue
       if (old && (old.agentId !== r.agentId || old.source !== r.source)) continue
       const item = timed(r, pricing.costMicroUsd(r))
       item.account ??= agents.get(r.agentId)?.account
@@ -38,7 +40,7 @@ export function createEngine() {
       } else if (fifo.length < 65_536) {
         fifo.push(r.key)
       } else {
-        records.delete(fifo[next])
+        records.set(fifo[next], null)
         fifo[next] = r.key
         next = (next + 1) % fifo.length
       }
