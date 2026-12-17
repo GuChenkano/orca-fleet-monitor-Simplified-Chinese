@@ -4,6 +4,8 @@
 import { copyFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { sourceInfo } from '../panel/speed/metrics.mjs'
+import { speedSettings } from '../src/speed/runtime.ts'
 import { createScanner } from '../src/speed/sources.ts'
 
 if (!process.argv[2]) throw new Error('Pass the public spec/fixtures directory')
@@ -81,7 +83,13 @@ try {
   const signature = r => JSON.stringify(fields.map(k => (r[k] === '' ? null : r[k]) ?? (k === 'requestCount' ? 1 : null)))
   const rows = [...actual.values()]
   let failures = 0
-  for (const source of new Set([...wanted, ...rows].map(r => r.source))) {
+  const sources = new Set([...wanted, ...rows].map(r => r.source))
+  const settings = speedSettings({ speedSources: [...sources].join(', ') })
+  if (sources.size !== 23 || settings.scan.invalid || settings.scan.sources.length !== sources.size) {
+    throw new Error('Unexpected scanner / settings source list')
+  }
+  for (const source of sources) {
+    if (sourceInfo(source).color === sourceInfo('').color) throw new Error('Unknown panel source ' + source)
     const refs = wanted.filter(r => r.source === source)
     const found = rows.filter(r => r.source === source)
     const count = found.length

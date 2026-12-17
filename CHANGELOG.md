@@ -2,6 +2,12 @@
 
 Each release's notes. Releases before 1.4.0 have theirs on the [releases page](https://github.com/mswdev/orca-fleet-monitor/releases).
 
+## 1.5.2 · 简中本地版
+
+- 增加独立的 Agent 速度面板，显示生成速度、来源、Agent、每日用量、费用估算和默认网卡流量。
+- 新增 23 个来源的分批日志回算、日汇总持久化及可选的 WSL 与配对设备统计。采集、WSL、分享和接收默认关闭。
+- 原有 Fleet 设备面板、设置、内存提醒和读数发布保持独立。安装、隐私与回退方式见中文 README。
+
 ## 1.5.1
 
 - A new setting, **Show Star on GitHub**, hides the Star on GitHub link at the foot of the panel when you turn it off. The version number stays.
