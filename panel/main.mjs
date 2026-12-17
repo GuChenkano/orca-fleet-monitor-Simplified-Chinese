@@ -17,5 +17,5 @@ if (root && window.orca?.plugin) {
   window.orca.on?.('theme', () => applyHealthContrast())
   mountFleetView(root, { binding: createFleetBinding(window.orca), openExternal: externalOpener(window.orca) })
 } else if (root) {
-  root.textContent = 'Fleet Monitor runs inside Orca.'
+  root.textContent = '请在 Orca 中打开 Fleet Monitor。'
 }

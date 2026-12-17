@@ -20,6 +20,7 @@
 // Text from other machines never reaches a chart: specs hold numbers and the panel's own words.
 import { areaPath, easeOut, levelOf, levelStops, linePath, placeFrame, rangePath, tweenFrame, yOf } from './charts.mjs'
 import { h, ISLAND, s } from './dom.mjs'
+import { LEVEL_LABELS } from './fleet-binding.mjs'
 
 const BOX = Object.freeze({
   detail: Object.freeze({ w: 300, h: 96, pad: 2 }),
@@ -31,7 +32,6 @@ const LEVEL_COLOR = Object.freeze({
   strained: 'var(--fm-health-strained)',
   critical: 'var(--fm-health-critical)'
 })
-const LEVEL_WORD = Object.freeze({ ok: 'OK', busy: 'busy', strained: 'strained', critical: 'critical' })
 /** How long a chart takes to move to a new reading, and to rise from its baseline when it opens. */
 export const MOVE_MS = 600
 export const RISE_MS = 700
@@ -83,7 +83,7 @@ const drawable = (target) => [target?.main, target?.second].some((f) => Boolean(
 /** How long ago a reading was, as the slider says it: "Now" within the last minute. */
 function agoText(end, t) {
   const age = end - t
-  return age < 60_000 ? 'Now' : `${Math.max(1, Math.round(age / 60_000))} min ago`
+  return age < 60_000 ? '现在' : `${Math.max(1, Math.round(age / 60_000))}分钟前`
 }
 
 const fadeStops = (top, bottom) => Array.from({ length: 8 }, (_, i) => ({ offset: i / 7, level: null, opacity: Math.round((top + (bottom - top) * (i / 7)) * 1000) / 1000 }))
@@ -279,7 +279,7 @@ export function createCharts({ frame = null, clock = () => Date.now(), motion = 
         const newest = st.target?.main?.points.find((q) => q.newest === true || q.key === 'live')
         const level = levelOf(newest && newest.t === peak.t ? exactOf(st, { ...newest, v: peak.v }) : peak.v, rule)
         st.nodes.peak.style.setProperty('border-color', rule ? LEVEL_COLOR[level] : 'var(--fm-tone)')
-        const text = `peak ${Math.round(peak.v)}`
+        const text = `峰值 ${Math.round(peak.v)}`
         if (st.nodes.peakLabel.textContent !== text) st.nodes.peakLabel.textContent = text
       }
     }
@@ -324,7 +324,7 @@ export function createCharts({ frame = null, clock = () => Date.now(), motion = 
     dot.style.setProperty('background', level ? LEVEL_COLOR[level] : 'var(--fm-tone)')
     st.nodes.key.style.setProperty('background', level ? LEVEL_COLOR[level] : 'var(--fm-tone)')
     st.nodes.when.textContent = when
-    st.nodes.value.textContent = level ? `${value} · ${level === 'ok' ? 'OK' : level.charAt(0).toUpperCase() + level.slice(1)}` : value
+    st.nodes.value.textContent = level ? `${value} · ${LEVEL_LABELS[level]}` : value
     st.nodes.range2.textContent = spread
     show(st.nodes.range2, Boolean(spread))
     if (p.x / st.box.w > 0.5) {
@@ -357,8 +357,8 @@ export function createCharts({ frame = null, clock = () => Date.now(), motion = 
     const end = st.target?.main?.end ?? st.shown.main.end
     const when = agoText(end, exact.t)
     const value = `${Math.round(v)}%`
-    const spread = p.key !== 'live' && exact.hi - exact.lo >= 0.5 ? `${Math.round(exact.lo)}–${Math.round(exact.hi)}% that minute` : ''
-    const spoken = `${when}: ${value}${level ? `, ${LEVEL_WORD[level]}` : ''}${spread ? `, ${spread}` : ''}`
+    const spread = p.key !== 'live' && exact.hi - exact.lo >= 0.5 ? `该分钟内 ${Math.round(exact.lo)}–${Math.round(exact.hi)}%` : ''
+    const spoken = `${when}：${value}${level ? `，${LEVEL_LABELS[level]}` : ''}${spread ? `，${spread}` : ''}`
     return { when, value, level, spread, spoken }
   }
 

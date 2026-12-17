@@ -146,16 +146,16 @@ export function resolveCli(
     tried.push(candidate.path)
     // Windows runs only an .exe without a shell; a script would fail every call with spawn EINVAL.
     if (candidate.source === 'setting' && env.platform === 'win32' && /\.(cmd|bat)$/i.test(candidate.path)) {
-      return { path: null, source: 'setting', tried, error: `The CLI path in settings must be an .exe on Windows, not a script: ${candidate.path}` }
+      return { path: null, source: 'setting', tried, error: `在 Windows 上，CLI 路径须指向 .exe 文件，不能指向脚本：${candidate.path}` }
     }
     if (runnable(candidate.path, env.platform)) {
       return { path: candidate.path, source: candidate.source, tried, error: null }
     }
     if (candidate.source === 'setting') {
-      return { path: null, source: 'setting', tried, error: `The CLI path in settings cannot be run: ${candidate.path}` }
+      return { path: null, source: 'setting', tried, error: `无法运行设置中指定的 CLI：${candidate.path}` }
     }
   }
-  return { path: null, source: null, tried, error: 'Could not find the Orca CLI; set its path in Fleet Monitor settings' }
+  return { path: null, source: null, tried, error: '找不到 Orca CLI，请在 Fleet Monitor 设置中指定路径' }
 }
 
 /** The worker's own surroundings, for `resolveCli`. */
@@ -341,7 +341,7 @@ export function createProcessRunner(
         })
       }
       if (!target) {
-        done({ spawnError: 'Orca CLI not found' })
+        done({ spawnError: '找不到 Orca CLI' })
         return
       }
       let child: ChildProcess

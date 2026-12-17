@@ -11,7 +11,7 @@
 // - At most 6 notifications an hour per machine, with room always kept for a critical alert and for
 //   "stopped answering".
 import { neutralizeBidi } from './bounds.ts'
-import { gbText, memoryReasons, rank, type HealthSettings, type MemoryRules } from './health.ts'
+import { gbText, HEALTH_LABELS, memoryReasons, PRESSURE_LABELS, rank, type HealthSettings, type MemoryRules } from './health.ts'
 import type { HealthLevel, LostReading, MachineState } from './model.ts'
 
 /** Readings in a row at strained before it alerts. */
@@ -106,7 +106,7 @@ export function oneLine(text: string): string {
   return neutralizeBidi(text.replace(CONTROLS, ' ')).replace(/\s+/g, ' ').trim()
 }
 
-const plainName = (name: string, id: string): string => clip(oneLine(name) || oneLine(id) || 'A paired machine', NAME_MAX)
+const plainName = (name: string, id: string): string => clip(oneLine(name) || oneLine(id) || '已配对设备', NAME_MAX)
 
 export class MemoryAlerts {
   private readonly deps: AlertDeps
@@ -175,10 +175,10 @@ export class MemoryAlerts {
     track.sent.push({ at: now, kind: 'lost' })
     track.lastLost = { at: now, level }
     const name = plainName(event.name, event.id)
-    const title = event.how === 'stale' ? `${name}: readings stopped` : `${name} stopped answering`
-    const ago = event.lastReadingAt === null ? '' : `, ${agoText(Math.max(0, now - event.lastReadingAt))} ago`
-    const why = event.how === 'stale' ? ' Orca still reaches it, but its Fleet Monitor readings stopped arriving.' : ''
-    const body = `Last reading${ago}: ${oneLine(event.summary)}.${why}`
+    const title = event.how === 'stale' ? `${name} 读数中断` : `${name} 无响应`
+    const ago = event.lastReadingAt === null ? '' : `（${agoText(Math.max(0, now - event.lastReadingAt))}前）`
+    const why = event.how === 'stale' ? 'Orca 仍能连接此设备，但已收不到它的 Fleet Monitor 读数。' : ''
+    const body = `上次读数${ago}：${oneLine(event.summary)}。${why}`
     return {
       id: event.id,
       name: event.name,
@@ -192,14 +192,14 @@ export class MemoryAlerts {
   /** The notification "Fleet Monitor: Send a test alert" shows, through the same path. Not
    *  counted against any machine. */
   testNotice(): AlertNotice {
-    const off = this.deps.enabled() ? '' : ' Memory alerts are turned off in Fleet Monitor’s settings, so real ones are not shown.'
+    const off = this.deps.enabled() ? '' : 'Fleet Monitor 设置中的“内存不足提醒”已关闭，因此实际发生内存不足时不会通知。'
     return {
       id: 'test',
       name: 'test',
       level: 'strained',
       kind: 'test',
-      title: 'Test alert: nothing is wrong',
-      body: `You ran “Fleet Monitor: Send a test alert”. If you can read this, Fleet Monitor’s memory alerts reach you on this computer.${off}`
+      title: '测试提醒：这不是真实告警',
+      body: `你运行了“Fleet Monitor：发送测试提醒”。看到此通知表示本机能收到 Fleet Monitor 的内存提醒。${off}`
     }
   }
 
@@ -245,30 +245,30 @@ export class MemoryAlerts {
     const name = plainName(reading.name, reading.id)
     const pressure = memory?.kind === 'used' ? memory.pressurePercent : memory?.kind === 'pressure' ? memory.percent : null
     let headline: string
-    if (mac?.pressure === 'warning' || mac?.pressure === 'critical') headline = `memory pressure ${mac.pressure}`
-    else if (typeof pressure === 'number') headline = `memory pressure ${Math.round(pressure)}%`
-    else headline = `memory ${level}`
+    if (mac?.pressure === 'warning' || mac?.pressure === 'critical') headline = `内存压力${PRESSURE_LABELS[mac.pressure]}`
+    else if (typeof pressure === 'number') headline = `内存压力 ${Math.round(pressure)}%`
+    else headline = `内存${HEALTH_LABELS[level]}`
     // Only a Mac's own reading is RAM in use; Orca's figure on a Mac is pressure, and is never
     // called "used".
     let numbers: string
     if (memory?.kind === 'used') {
-      numbers = `${gbText(memory.used)} of ${gbText(memory.total)} GB used`
-      if (mac?.swapUsed !== null && mac?.swapUsed !== undefined) numbers += `, swap ${gbText(mac.swapUsed)} GB`
+      numbers = `RAM 已用 ${gbText(memory.used)} / ${gbText(memory.total)} GB`
+      if (mac?.swapUsed !== null && mac?.swapUsed !== undefined) numbers += `，已用交换空间 ${gbText(mac.swapUsed)} GB`
     } else if (memory?.kind === 'pressure') {
-      numbers = `Memory pressure ${Math.round(memory.percent)}%, ${gbText(memory.total)} GB of RAM`
+      numbers = `内存压力 ${Math.round(memory.percent)}%，RAM 共 ${gbText(memory.total)} GB`
     } else {
-      numbers = memory ? `Memory ${Math.round(memory.percent)}% of ${gbText(memory.total)} GB` : ''
+      numbers = memory ? `内存占用 ${Math.round(memory.percent)}%（共 ${gbText(memory.total)} GB）` : ''
     }
     const why = memoryReasons(memory, this.deps.health(), this.deps.memoryRules()).reasons
-    const still = kind === 'reminder' ? `Still critical. ` : ''
-    const late = now - reading.at > 30_000 ? ` (read ${agoText(now - reading.at)} ago)` : ''
-    const body = [still, numbers ? `${numbers}${late}.` : '', why.length > 0 ? `Memory ${level}: ${why.join('; ')}.` : ''].filter(Boolean).join(' ')
+    const still = kind === 'reminder' ? '内存仍处于危急状态。' : ''
+    const late = now - reading.at > 30_000 ? `（${agoText(now - reading.at)}前读取）` : ''
+    const body = [still, numbers ? `${numbers}${late}。` : '', why.length > 0 ? `内存${HEALTH_LABELS[level]}：${why.join('；')}。` : ''].join('')
     return {
       id: reading.id,
       name: reading.name,
       level,
       kind,
-      title: clip(`${name}: ${headline}`, TITLE_MAX),
+      title: clip(`${name}：${headline}`, TITLE_MAX),
       body: clip(oneLine(body), BODY_MAX)
     }
   }
@@ -277,7 +277,7 @@ export class MemoryAlerts {
 /** "20 s", "3 min", "2 h". */
 function agoText(ms: number): string {
   const s = Math.round(ms / 1000)
-  if (s < 90) return `${s} s`
+  if (s < 90) return `${s}秒`
   const min = Math.round(s / 60)
-  return min < 90 ? `${min} min` : `${Math.round(min / 60)} h`
+  return min < 90 ? `${min}分钟` : `${Math.round(min / 60)}小时`
 }

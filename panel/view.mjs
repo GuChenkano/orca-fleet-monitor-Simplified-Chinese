@@ -26,7 +26,9 @@ import { createCardDrag, createOrderStore, inOrder, mergeOrder, moved, revealCar
 import { ago, agoShort, duration, fillAgo, gb, loads, pct, share, size, temperature } from './format.mjs'
 
 /** Where Orca pairs another machine. There is no host call that opens it, so the panel says where. */
-export const PAIR_PATH = 'Settings → Remote Orca servers → Add server'
+export const PAIR_PATH = /^zh(?:-|$)/i.test(globalThis.orca?.locale ?? 'zh-CN')
+  ? '设置 → 远程 Orca 服务器 → 添加服务器'
+  : 'Settings → Remote Orca servers → Add server'
 /** The one address the panel opens: its source, from the quiet "Star on GitHub" link. */
 export const REPOSITORY_URL = 'https://github.com/mswdev/orca-fleet-monitor'
 const COPIED_MS = 2_000
@@ -87,13 +89,13 @@ const iconScreen = () =>
 /** One to four bars, so health never relies on colour alone. The reasons that set the level go
  *  in its tooltip and, for screen readers, after the label. */
 function level(health, label, reasons = []) {
-  const why = reasons.join('; ')
+  const why = reasons.join('；')
   return h(
     'span',
     { class: 'fm-level', data: { health }, title: why || null },
     h('span', { class: 'fm-pips', 'aria-hidden': 'true' }, h('span'), h('span'), h('span'), h('span')),
     label,
-    why ? h('span', { class: 'fm-sr' }, `: ${why}`) : null
+    why ? h('span', { class: 'fm-sr' }, `：${why}`) : null
   )
 }
 
@@ -113,14 +115,14 @@ function tag(text) {
 function cardAgo(m, now) {
   // Only once there is a reading: a machine merely reached has nothing to be "just now".
   if (m.readingAt === null) return null
-  return since('span', { class: 'fm-card-ago', title: 'When its newest reading came', 'aria-hidden': 'true' }, '{ago:short}', m.readingAt, now)
+  return since('span', { class: 'fm-card-ago', title: '最近一次收到读数的时间', 'aria-hidden': 'true' }, '{ago:short}', m.readingAt, now)
 }
 
 /** On a card, a small red tag where the machine's Fleet Monitor is behind the newest one in the
  *  fleet; its detail says which and how to update. The card's label says it too. */
 function outdatedTag(m) {
   if (!m.fleetMonitor?.outdated) return null
-  return h('span', { class: 'fm-tag fm-tag--warn', title: 'Fleet Monitor is out of date on this machine', 'aria-hidden': 'true' }, 'Outdated Version')
+  return h('span', { class: 'fm-tag fm-tag--warn', title: '此设备的 Fleet Monitor 版本较旧', 'aria-hidden': 'true' }, '版本较旧')
 }
 
 /** A big percentage. Its figure counts to a new reading rather than jump to it (motion.mjs). */
@@ -140,7 +142,7 @@ function since(tagName, props, template, at, now) {
 }
 
 function coresText(m) {
-  return m.cores ? `${m.cores} ${m.cores === 1 ? 'core' : 'cores'}` : ''
+  return m.cores ? `${m.cores} 核` : ''
 }
 
 function memText(m, spaced) {
@@ -155,37 +157,37 @@ function memSub(m, spaced) {
   return memText(m, spaced)
 }
 
-const PRESSURE_WORD = { warning: 'Warning', critical: 'Critical', normal: 'Normal' }
+const PRESSURE_WORD = { warning: '警告', critical: '危急', normal: '正常' }
 
 /** A quiet word when macOS's memory pressure is not normal: yellow (warning) or red (critical). */
 function pressureMarker(m) {
   const level = m.mem.mac?.pressure
   if (level !== 'warning' && level !== 'critical') return null
-  return h('span', { class: 'fm-pressure', data: { health: level === 'critical' ? 'critical' : 'strained' } }, `pressure ${level}`)
+  return h('span', { class: 'fm-pressure', data: { health: level === 'critical' ? 'critical' : 'strained' } }, `压力${PRESSURE_WORD[level]}`)
 }
 
 /** Memory for a screen reader, named as the panel names it. */
 function memAria(m) {
-  if (m.mem.pct === null || !m.mem.reliable) return 'memory unknown'
+  if (m.mem.pct === null || !m.mem.reliable) return '内存占用未知'
   if (m.mem.kind === 'used') {
-    const pressure = m.mem.mac?.pressure && m.mem.mac.pressure !== 'normal' ? `, memory pressure ${m.mem.mac.pressure}` : ''
-    return `RAM ${pct(m.mem.pct)}% used (${gb(m.mem.usedBytes)} of ${gb(m.mem.totalBytes)} GB)${pressure}`
+    const pressure = m.mem.mac?.pressure && m.mem.mac.pressure !== 'normal' ? `，内存压力：${PRESSURE_WORD[m.mem.mac.pressure]}` : ''
+    return `RAM 已用 ${pct(m.mem.pct)}%（${gb(m.mem.usedBytes)} / ${gb(m.mem.totalBytes)} GB）${pressure}`
   }
-  if (m.mem.kind === 'pressure') return `memory pressure ${pct(m.mem.pct)}%`
-  return `memory ${pct(m.mem.pct)}%`
+  if (m.mem.kind === 'pressure') return `内存压力 ${pct(m.mem.pct)}%`
+  return `内存 ${pct(m.mem.pct)}%`
 }
 
 function lastSeenText(m) {
-  return m.lastSeenAt === null ? null : 'Last seen {ago}'
+  return m.lastSeenAt === null ? null : '上次在线：{ago}'
 }
 
 // --- overview ----------------------------------------------------------------------------------
 
 function summaryText(fleet) {
-  if (fleet.state === 'loading') return 'Connecting to your machines'
-  if (fleet.state === 'error') return 'Fleet Monitor is not answering'
-  if (fleet.remotes === 0) return fleet.cliError ? 'Cannot use the Orca CLI' : 'Nothing paired yet'
-  return `${fleet.online} of ${fleet.total} online`
+  if (fleet.state === 'loading') return '正在连接设备…'
+  if (fleet.state === 'error') return 'Fleet Monitor 无响应'
+  if (fleet.remotes === 0) return fleet.cliError ? 'Orca CLI 不可用' : '暂无配对设备'
+  return `在线 ${fleet.online} / ${fleet.total} 台`
 }
 
 function overviewHeader(fleet, ui) {
@@ -204,10 +206,10 @@ function overviewHeader(fleet, ui) {
         type: 'button',
         class: 'fm-icon-btn fm-ghost',
         'data-action': 'pair',
-        'aria-label': 'How to pair a machine',
+        'aria-label': '如何配对设备',
         'aria-expanded': ui.pairOpen ? 'true' : 'false',
         'aria-controls': 'fm-pair-hint',
-        title: 'How to pair a machine'
+        title: '如何配对设备'
       },
       iconPlus()
     )
@@ -223,9 +225,9 @@ function pairHint(open) {
     h(
       'p',
       {},
-      'To watch another computer, pair it with Orca in ',
+      '在 Orca 中前往“',
       h('strong', {}, PAIR_PATH),
-      '. It shows up here by itself.'
+      '”配对其他设备。配对后，设备会自动出现在这里。'
     )
   )
 }
@@ -248,29 +250,29 @@ function currentOf(metricModel) {
 /** "Last reading 2 min ago: memory pressure critical, …", kept current. */
 function lostNote(tagName, className, m, now) {
   const lost = m.lost
-  const template = lost.lastReadingAt === null ? `Last reading: ${lost.summary}` : `Last reading {ago}: ${lost.summary}`
+  const template = lost.lastReadingAt === null ? `上次读数：${lost.summary}` : `上次读数（{ago}）：${lost.summary}`
   const props = { class: className, data: { health: lost.level } }
   return lost.lastReadingAt === null ? h(tagName, props, template) : since(tagName, props, template, lost.lastReadingAt, now)
 }
 
 /** `now` is the worker's clock, as the card's own "Last seen" text uses. */
 function cardAria(m, now) {
-  if (m.status === 'connecting') return `${m.name}, connecting. Open details.`
-  const lost = m.lost ? ` ${m.lost.label} while its memory was elevated. Last reading${m.lost.lastReadingAt === null ? '' : ` ${ago(m.lost.lastReadingAt, now)}`}: ${m.lost.summary}.` : ''
-  if (!m.online) return `${m.name}, offline.${lost}${m.lastSeenAt === null ? '' : ` Last seen ${ago(m.lastSeenAt, now)}.`} Open details.`
+  if (m.status === 'connecting') return `${m.name}，连接中。查看详情。`
+  const lost = m.lost ? `内存占用较高时${m.lost.label}。上次读数${m.lost.lastReadingAt === null ? '' : `（${ago(m.lost.lastReadingAt, now)}）`}：${m.lost.summary}。` : ''
+  if (!m.online) return `${m.name}，离线。${lost}${m.lastSeenAt === null ? '' : `上次在线：${ago(m.lastSeenAt, now)}。`}查看详情。`
   const cpu = m.cpu.estimated
     ? m.cpu.pct === null
-      ? 'no CPU estimate'
-      : `CPU about ${pct(m.cpu.pct)}% (estimated, not counted in health)`
+      ? '无法估算 CPU 使用率'
+      : `CPU 约 ${pct(m.cpu.pct)}%（估算值，不计入健康评估）`
     : m.cpu.pct === null
-      ? 'CPU unknown'
+      ? 'CPU 使用率未知'
       : `CPU ${pct(m.cpu.pct)}%`
   const mem = memAria(m)
-  const why = m.reasons.length > 0 ? ` (${m.reasons.join('; ')})` : ''
-  const outdated = m.fleetMonitor?.outdated ? ' Fleet Monitor is out of date there.' : ''
+  const why = m.reasons.length > 0 ? `（${m.reasons.join('；')}）` : ''
+  const outdated = m.fleetMonitor?.outdated ? '此设备的 Fleet Monitor 版本较旧。' : ''
   // As of this draw (each new reading redraws the card), not ticking: a label is not a live region.
-  const fresh = m.readingAt === null ? '' : ` Newest reading ${agoShort(m.readingAt, now)}.`
-  return `${m.name}${m.tag ? ` (${m.tag})` : ''}, ${m.healthLabel}${why}. ${cpu}, ${mem}.${outdated}${fresh} Open details.`
+  const fresh = m.readingAt === null ? '' : `最新读数：${agoShort(m.readingAt, now)}。`
+  return `${m.name}${m.tag ? `（${m.tag}）` : ''}，${m.healthLabel}${why}。${cpu}，${mem}。${outdated}${fresh}查看详情。`
 }
 
 /** The card of a machine that stopped answering while its memory was elevated. */
@@ -322,7 +324,7 @@ function card(m, now, drag = { lifted: false, movable: false }) {
     return h(
       'button',
       { ...props, class: 'fm-card fm-card--waiting' },
-      h('span', { class: 'fm-card-head' }, dot(m), h('span', { class: 'fm-name' }, m.name), h('span', { class: 'fm-state' }, 'Connecting…')),
+      h('span', { class: 'fm-card-head' }, dot(m), h('span', { class: 'fm-name' }, m.name), h('span', { class: 'fm-state' }, '连接中…')),
       h('span', { class: 'fm-skel', 'aria-hidden': 'true' }, skeletonMetrics())
     )
   }
@@ -332,10 +334,10 @@ function card(m, now, drag = { lifted: false, movable: false }) {
     return h(
       'button',
       { ...props, class: 'fm-card fm-card--offline' },
-      h('span', { class: 'fm-card-head' }, dot(m), h('span', { class: 'fm-name' }, m.name), h('span', { class: 'fm-state' }, 'Offline')),
+      h('span', { class: 'fm-card-head' }, dot(m), h('span', { class: 'fm-name' }, m.name), h('span', { class: 'fm-state' }, '离线')),
       seen
         ? since('span', { class: 'fm-card-note' }, seen, m.lastSeenAt, now)
-        : h('span', { class: 'fm-card-note' }, 'Not reached yet')
+        : h('span', { class: 'fm-card-note' }, '尚未连接成功')
     )
   }
   return h(
@@ -355,7 +357,7 @@ function card(m, now, drag = { lifted: false, movable: false }) {
     h(
       'span',
       { class: 'fm-metrics' },
-      metric('CPU', m.cpu.pct, m.cpu.estimated ? (m.cpu.pct === null ? 'no estimate' : 'estimate') : coresText(m), m.cpu.tone, spark(m.cpu, now, 'spark:cpu')),
+      metric('CPU', m.cpu.pct, m.cpu.estimated ? (m.cpu.pct === null ? '无法估算' : '估算') : coresText(m), m.cpu.tone, spark(m.cpu, now, 'spark:cpu')),
       metric(m.mem.label, m.mem.reliable ? m.mem.pct : null, memSub(m, false), m.mem.tone, spark(m.mem, now, 'spark:mem'), pressureMarker(m))
     )
   )
@@ -364,7 +366,7 @@ function card(m, now, drag = { lifted: false, movable: false }) {
 function loadingGrid() {
   return h(
     'div',
-    { class: 'fm-grid', role: 'status', 'aria-label': 'Loading machines', 'data-key': 'loading' },
+    { class: 'fm-grid', role: 'status', 'aria-label': '正在加载设备', 'data-key': 'loading' },
     [1, 2, 3].map(() =>
       h(
         'div',
@@ -387,8 +389,8 @@ function emptyBlock() {
     'div',
     { class: 'fm-empty', 'data-key': 'empty' },
     iconScreen(),
-    h('h2', {}, 'No other machines paired'),
-    h('p', {}, 'Pair another computer that runs Orca to watch its CPU, memory and busiest workspaces from here.'),
+    h('h2', {}, '尚未配对其他设备'),
+    h('p', {}, '配对另一台运行 Orca 的设备，即可在这里查看它的 CPU、内存和资源占用靠前的工作区。'),
     h('p', { class: 'fm-path' }, PAIR_PATH)
   )
 }
@@ -399,12 +401,12 @@ function cliProblemBlock(fleet) {
   return h(
     'div',
     { class: 'fm-section fm-message', role: 'alert', 'data-key': 'cli-problem' },
-    h('h2', {}, 'Fleet Monitor cannot use the Orca CLI'),
+    h('h2', {}, 'Fleet Monitor 无法使用 Orca CLI'),
     h('p', { class: 'fm-error-text' }, fleet.cliError),
     h(
       'p',
       {},
-      'Until it can, it cannot find or read paired machines; this computer is still shown. If Orca’s CLI is somewhere unusual, set its path in Fleet Monitor’s settings.'
+      '暂时只能显示本机，无法查找或读取已配对设备。如果 Orca CLI 不在默认位置，请在 Fleet Monitor 设置中指定路径。'
     )
   )
 }
@@ -413,9 +415,9 @@ function errorBlock(fleet) {
   return h(
     'div',
     { class: 'fm-section fm-message', 'data-key': 'error' },
-    h('h2', {}, 'Fleet Monitor did not answer'),
-    h('p', {}, `Its worker did not answer${fleet.error ? ` (${fleet.error})` : ''}. This panel asks again every few seconds.`),
-    h('button', { type: 'button', class: 'fm-btn fm-ghost', 'data-action': 'reload' }, 'Try again')
+    h('h2', {}, 'Fleet Monitor 无响应'),
+    h('p', {}, `后台进程未响应${fleet.error ? `（${fleet.error}）` : ''}。面板每隔几秒会自动重试。`),
+    h('button', { type: 'button', class: 'fm-btn fm-ghost', 'data-action': 'reload' }, '重试')
   )
 }
 
@@ -437,12 +439,12 @@ function overview(fleet, ui, now) {
   nodes.push(h('p', { class: 'fm-sr', role: 'status', 'aria-live': 'polite', 'data-key': 'order-status' }, ui.orderSpoken))
   if (fleet.remotes === 0) nodes.push(fleet.cliError ? cliProblemBlock(fleet) : emptyBlock())
   else if (fleet.cliError) {
-    nodes.push(h('p', { class: 'fm-notice', role: 'status', 'data-key': 'cli-error' }, `Paired machines cannot be listed or read: ${fleet.cliError}`))
+    nodes.push(h('p', { class: 'fm-notice', role: 'status', 'data-key': 'cli-error' }, `无法列出或读取已配对设备：${fleet.cliError}`))
   }
   if (fleet.omitted > 0) {
     const n = fleet.omitted
     nodes.push(
-      h('p', { class: 'fm-notice', 'data-key': 'omitted' }, `${n} paired ${n === 1 ? 'machine is' : 'machines are'} not shown: their readings would not fit in one answer to this panel.`)
+      h('p', { class: 'fm-notice', 'data-key': 'omitted' }, `单次返回的数据量有限，另有 ${n} 台已配对设备未显示。`)
     )
   }
   const foot = starFoot(fleet, ui)
@@ -478,29 +480,29 @@ function starLink(ui) {
   // One button throughout, so the keyboard's focus stays on it as its words change; the footer
   // announces them. aria-disabled, not disabled: a disabled button drops focus to the page.
   const link = (action, label, more = {}) => h('button', { type: 'button', class: 'fm-foot-link', 'data-action': action, 'data-key': 'star', ...more }, label)
-  if (ui.star === 'done') return link('star', 'Starred on GitHub. Thank you.', { 'aria-disabled': 'true' })
-  if (ui.star === 'busy') return link('star', 'Starring…', { 'aria-disabled': 'true' })
-  if (ui.star === 'failed') return link('star-open', 'Could not star from here. Open it on GitHub')
-  return link('star', 'Star on GitHub')
+  if (ui.star === 'done') return link('star', '已在 GitHub 上加星，谢谢！', { 'aria-disabled': 'true' })
+  if (ui.star === 'busy') return link('star', '正在加星…', { 'aria-disabled': 'true' })
+  if (ui.star === 'failed') return link('star-open', '加星失败，前往 GitHub 查看')
+  return link('star', '在 GitHub 上加星')
 }
 
 // --- detail ------------------------------------------------------------------------------------
 
 function detailHeader(m, now, act, tab) {
   let subtitle
-  if (m.status === 'connecting') subtitle = h('p', { class: 'fm-summary' }, 'Connecting…')
+  if (m.status === 'connecting') subtitle = h('p', { class: 'fm-summary' }, '连接中…')
   else if (!m.online) {
-    subtitle = m.lastSeenAt === null ? h('p', { class: 'fm-summary' }, 'Not reached yet') : since('p', { class: 'fm-summary' }, 'Last seen {ago}', m.lastSeenAt, now)
-  } else if (m.updatedAt === null) subtitle = h('p', { class: 'fm-summary' }, m.tier === 'basic' ? 'Basic stats' : 'Waiting for a reading')
-  else subtitle = since('p', { class: 'fm-summary' }, m.tier === 'basic' ? 'Basic stats · updated {ago}' : 'Updated {ago}', m.updatedAt, now)
+    subtitle = m.lastSeenAt === null ? h('p', { class: 'fm-summary' }, '尚未连接成功') : since('p', { class: 'fm-summary' }, '上次在线：{ago}', m.lastSeenAt, now)
+  } else if (m.updatedAt === null) subtitle = h('p', { class: 'fm-summary' }, m.tier === 'basic' ? '基础数据' : '等待读数')
+  else subtitle = since('p', { class: 'fm-summary' }, m.tier === 'basic' ? '基础数据 · {ago}更新' : '{ago}更新', m.updatedAt, now)
   const reasons =
-    m.online && m.reasons.length > 0 ? h('p', { class: 'fm-summary fm-reasons', data: { health: m.health }, title: m.reasons.join('; ') }, `${m.healthLabel}: ${m.reasons.join('; ')}`) : null
+    m.online && m.reasons.length > 0 ? h('p', { class: 'fm-summary fm-reasons', data: { health: m.health }, title: m.reasons.join('；') }, `${m.healthLabel}：${m.reasons.join('；')}`) : null
   return h(
     'header',
     { class: 'fm-top fm-top--detail', 'data-key': `detail-top:${m.id}` },
     h(
       'button',
-      { type: 'button', class: 'fm-icon-btn fm-ghost fm-back', 'data-action': 'back', 'aria-label': 'Back to all machines', title: 'Back' },
+      { type: 'button', class: 'fm-icon-btn fm-ghost fm-back', 'data-action': 'back', 'aria-label': '返回设备列表', title: '返回' },
       iconBack()
     ),
     h(
@@ -510,7 +512,7 @@ function detailHeader(m, now, act, tab) {
       subtitle,
       reasons
     ),
-    m.online ? level(m.health, m.healthLabel) : m.lost ? level(m.lost.level, m.lost.label) : h('span', { class: 'fm-state' }, m.status === 'connecting' ? 'Connecting…' : 'Offline'),
+    m.online ? level(m.health, m.healthLabel) : m.lost ? level(m.lost.level, m.lost.label) : h('span', { class: 'fm-state' }, m.status === 'connecting' ? '连接中…' : '离线'),
     act?.tabs ? segControl(m.name, tab) : null
   )
 }
@@ -519,11 +521,11 @@ function detailHeader(m, now, act, tab) {
  *  its memory was elevated, with its last reading. */
 function lostSection(m, now) {
   const lost = m.lost
-  const heading = lost.how === 'stale' ? `${m.name}’s readings stopped` : `${m.name} stopped answering`
+  const heading = lost.how === 'stale' ? `${m.name} 的读数已中断` : `${m.name} 无响应`
   const why =
     lost.how === 'stale'
-      ? 'Orca still reaches it, but Fleet Monitor’s readings from it stopped arriving while its memory was short. It may be running out of memory.'
-      : 'It stopped answering while its memory was short. It may have run out of memory and locked up.'
+      ? 'Orca 仍能连接此设备，但内存不足时 Fleet Monitor 的读数中断了。设备内存可能即将耗尽。'
+      : '设备在内存不足时失去响应，可能因内存耗尽而卡死。'
   return h(
     'section',
     { class: 'fm-section fm-lost', role: 'status', data: { health: lost.level }, 'data-key': 'lost' },
@@ -547,20 +549,20 @@ function chart(metricModel, what, label, now, key) {
     'div',
     { class: metricModel.rule ? 'fm-chart fm-chart--ruled' : 'fm-chart' },
     chartSlot(
-      { kind: 'detail', frame, rule: metricModel.rule, label, peak, range: true, scrub: `${what}, minute by minute`, current: currentOf(metricModel) },
+      { kind: 'detail', frame, rule: metricModel.rule, label, peak, range: true, scrub: `${what}，按分钟查看`, current: currentOf(metricModel) },
       { class: 'fm-plot', 'data-key': key }
     ),
-    h('div', { class: 'fm-xaxis', 'aria-hidden': 'true' }, h('span', {}, '-30m'), h('span', {}, '-15m'), h('span', {}, 'now'))
+    h('div', { class: 'fm-xaxis', 'aria-hidden': 'true' }, h('span', {}, '-30m'), h('span', {}, '-15m'), h('span', {}, '现在'))
   )
 }
 
 function statsText(stats) {
-  return stats ? `avg ${pct(stats.avg)}% · peak ${pct(stats.peak)}%` : 'no history yet'
+  return stats ? `平均 ${pct(stats.avg)}% · 峰值 ${pct(stats.peak)}%` : '暂无历史数据'
 }
 
 function chartLabel(what, value, stats) {
-  const now = value === null ? 'now unknown' : `now ${pct(value)}%`
-  return `${what} over the last 30 minutes: ${now}${stats ? `, average ${pct(stats.avg)}%, peak ${pct(stats.peak)}%` : ''}`
+  const now = value === null ? '当前值未知' : `当前 ${pct(value)}%`
+  return `${what} 最近 30 分钟：${now}${stats ? `，平均 ${pct(stats.avg)}%，峰值 ${pct(stats.peak)}%` : ''}`
 }
 
 /** Bars per row: past this, a group's cores wrap onto more rows (a 128-core server is four rows
@@ -575,14 +577,14 @@ function chunk(values, size) {
 
 function cores(groups) {
   const total = groups.reduce((n, g) => n + g.values.length, 0)
-  const note = groups.length > 1 && groups.every((g) => g.short) ? groups.map((g) => `${g.values.length}${g.short}`).join(' + ') : `${total} cores`
+  const note = groups.length > 1 && groups.every((g) => g.short) ? groups.map((g) => `${g.values.length}${g.short}`).join(' + ') : `${total} 核`
   const dense = total > 24
   // Every group gets the same number of rows, so bars keep one width across groups.
   const rowCount = Math.max(1, Math.ceil(total / CORES_PER_ROW))
   return h(
     'div',
     { class: 'fm-cores' },
-    h('div', { class: 'fm-section-head fm-cores-head' }, h('h3', {}, 'Per core'), h('span', { class: 'fm-sub fm-sub--xs' }, note)),
+    h('div', { class: 'fm-section-head fm-cores-head' }, h('h3', {}, '各核心负载'), h('span', { class: 'fm-sub fm-sub--xs' }, note)),
     h(
       'div',
       { class: 'fm-core-groups' },
@@ -597,7 +599,7 @@ function cores(groups) {
             {
               class: rowCount > 1 ? 'fm-core-rows fm-core-rows--multi' : 'fm-core-rows',
               role: 'img',
-              'aria-label': `${g.label} load: ${g.values.map((v) => `${Math.round(v)}%`).join(', ')}`
+              'aria-label': `${g.label}负载：${g.values.map((v) => `${Math.round(v)}%`).join('、')}`
             },
             chunk(g.values, perRow).map((row, r) =>
               h(
@@ -622,24 +624,24 @@ function estimateNote(m) {
     'p',
     { class: 'fm-note' },
     m.cpu.pct === null
-      ? 'No estimate: this machine reports no load average (Windows does not have one). Its health is judged on memory.'
-      : 'Estimated from the load average, not measured, so it does not count towards health; this machine is judged on memory.'
+      ? '无法估算：此设备没有提供平均负载（Windows 不提供此数据）。仅根据内存评估健康状况。'
+      : 'CPU 使用率由平均负载估算，并非实测值。仅根据内存评估健康状况。'
   )
 }
 
 function cpuSection(m, now) {
-  const sub = [coresText(m), m.cpu.estimated ? (m.cpu.pct === null ? 'no estimate' : 'estimate') : ''].filter(Boolean).join(' · ')
+  const sub = [coresText(m), m.cpu.estimated ? (m.cpu.pct === null ? '无法估算' : '估算') : ''].filter(Boolean).join(' · ')
   return h(
     'section',
     { class: 'fm-section', data: { tone: m.cpu.tone }, 'aria-label': 'CPU', 'data-key': 'cpu' },
     h('div', { class: 'fm-section-head' }, h('h2', {}, 'CPU'), sub ? h('span', { class: 'fm-sub' }, sub) : null),
     h('div', { class: 'fm-reading' }, big(m.cpu.pct, true), h('span', { class: 'fm-sub' }, statsText(m.cpu.stats))),
     estimateNote(m),
-    chart(m.cpu, m.cpu.estimated ? 'CPU estimate' : 'CPU', chartLabel(m.cpu.estimated ? 'CPU estimate' : 'CPU', m.cpu.pct, m.cpu.stats), now, 'chart:cpu'),
+    chart(m.cpu, m.cpu.estimated ? 'CPU 估算值' : 'CPU', chartLabel(m.cpu.estimated ? 'CPU 估算值' : 'CPU', m.cpu.pct, m.cpu.stats), now, 'chart:cpu'),
     m.cpu.groups
       ? cores(m.cpu.groups)
       : m.cpu.coresHidden > 0
-        ? h('p', { class: 'fm-note', 'data-key': 'cores-hidden' }, `Per-core load is not drawn above ${MAX_CORES_DRAWN} cores.`)
+        ? h('p', { class: 'fm-note', 'data-key': 'cores-hidden' }, `超过 ${MAX_CORES_DRAWN} 核时不显示各核心负载。`)
         : null
   )
 }
@@ -655,8 +657,8 @@ function rate(value) {
 function macRows(m) {
   const mac = m.mem.mac
   const swapNote = [
-    mac.swapTotalBytes !== null ? `of ${size(mac.swapTotalBytes)}` : '',
-    mac.swapInsPerSec || mac.swapOutsPerSec ? `${rate(mac.swapInsPerSec)} in · ${rate(mac.swapOutsPerSec)} out pages/s` : ''
+    mac.swapTotalBytes !== null ? `共 ${size(mac.swapTotalBytes)}` : '',
+    mac.swapInsPerSec || mac.swapOutsPerSec ? `换入 ${rate(mac.swapInsPerSec)} · 换出 ${rate(mac.swapOutsPerSec)} pages/s` : ''
   ]
     .filter(Boolean)
     .join(' · ')
@@ -664,15 +666,15 @@ function macRows(m) {
   const pressureValue = [
     level ? h('span', { class: 'fm-pressure-value', data: { health: level === 'critical' ? 'critical' : level === 'warning' ? 'strained' : 'ok' } }, PRESSURE_WORD[level]) : null,
     level && mac.availablePct !== null ? ' · ' : null,
-    mac.availablePct !== null ? `${pct(mac.availablePct)}% available` : null
+    mac.availablePct !== null ? `可用 ${pct(mac.availablePct)}%` : null
   ]
   const rows = [
-    { k: 'App memory', v: size(mac.appBytes) },
-    { k: 'Wired', v: size(mac.wiredBytes) },
-    { k: 'Compressed', v: size(mac.compressedBytes) },
-    { k: 'Cached files', v: size(mac.cachedBytes) },
-    { k: 'Swap used', v: size(mac.swapUsedBytes), note: swapNote },
-    { k: 'Memory pressure', v: level || mac.availablePct !== null ? pressureValue : '–' }
+    { k: '应用内存', v: size(mac.appBytes) },
+    { k: '联动内存', v: size(mac.wiredBytes) },
+    { k: '压缩内存', v: size(mac.compressedBytes) },
+    { k: '缓存文件', v: size(mac.cachedBytes) },
+    { k: '已用交换空间', v: size(mac.swapUsedBytes), note: swapNote },
+    { k: '内存压力', v: level || mac.availablePct !== null ? pressureValue : '–' }
   ]
   return h('dl', { class: 'fm-facts fm-mem-facts', 'data-key': 'mem-facts' }, rows.map(factRow))
 }
@@ -681,22 +683,22 @@ function macRows(m) {
 function winRows(m) {
   const w = m.mem.win
   const rows = [
-    { k: 'In use', v: size(w.inUseBytes) },
-    { k: 'Available', v: size(w.availableBytes) },
-    { k: 'Committed', v: size(w.committedBytes), note: w.committedBytes !== null && w.commitLimitBytes !== null ? `of ${size(w.commitLimitBytes)}` : '' },
-    { k: 'Cached', v: size(w.cachedBytes) },
-    { k: 'Paged pool', v: size(w.pagedPoolBytes) },
-    { k: 'Non-paged pool', v: size(w.nonPagedPoolBytes) }
+    { k: '使用中', v: size(w.inUseBytes) },
+    { k: '可用', v: size(w.availableBytes) },
+    { k: '已提交', v: size(w.committedBytes), note: w.committedBytes !== null && w.commitLimitBytes !== null ? `上限 ${size(w.commitLimitBytes)}` : '' },
+    { k: '已缓存', v: size(w.cachedBytes) },
+    { k: '分页池', v: size(w.pagedPoolBytes) },
+    { k: '非分页池', v: size(w.nonPagedPoolBytes) }
   ]
   return h('dl', { class: 'fm-facts fm-mem-facts', 'data-key': 'mem-facts' }, rows.map(factRow))
 }
 
 const PRESSURE_NOTES = {
-  install: 'Installing Fleet Monitor on that machine adds real RAM usage, swap and pressure.',
-  enable: 'Turning Fleet Monitor on there adds real RAM usage, swap and pressure.',
-  quiet: 'Real RAM usage, swap and pressure show here once Fleet Monitor’s readings arrive from there.',
-  update: 'Updating Fleet Monitor there to 1.1 or later adds real RAM usage, swap and pressure.',
-  own: 'This Mac’s own memory reading is not available right now.'
+  install: '在该设备上安装 Fleet Monitor 即可查看实际 RAM 占用、交换空间和内存压力。',
+  enable: '在该设备上启用 Fleet Monitor 即可查看实际 RAM 占用、交换空间和内存压力。',
+  quiet: '收到该设备的 Fleet Monitor 读数后，即可查看实际 RAM 占用、交换空间和内存压力。',
+  update: '将该设备上的 Fleet Monitor 更新至 1.1 或更高版本，即可查看实际 RAM 占用、交换空间和内存压力。',
+  own: '暂时无法读取这台 Mac 的内存数据。'
 }
 
 function memorySection(m, now, suggest = null) {
@@ -710,16 +712,16 @@ function memorySection(m, now, suggest = null) {
     'section',
     { class: 'fm-section', data: { tone: m.mem.tone }, 'aria-label': m.mem.label, 'data-key': 'memory' },
     h('div', { class: 'fm-section-head' }, h('h2', {}, m.mem.label), h('span', { class: 'fm-sub' }, memSub(m, true))),
-    h('div', { class: 'fm-reading' }, big(value, true), used ? h('span', { class: 'fm-sub' }, 'used') : null, h('span', { class: 'fm-sub' }, statsText(m.mem.stats))),
+    h('div', { class: 'fm-reading' }, big(value, true), used ? h('span', { class: 'fm-sub' }, '已用') : null, h('span', { class: 'fm-sub' }, statsText(m.mem.stats))),
     suggestLine(suggest),
-    note !== null ? h('p', { class: 'fm-note', 'data-key': 'pressure-note' }, `Memory pressure as Orca reads it, not RAM in use.${note ? ` ${note}` : ''}`) : null,
+    note !== null ? h('p', { class: 'fm-note', 'data-key': 'pressure-note' }, `这里显示的是 Orca 读取的内存压力，并非 RAM 占用。${note}`) : null,
     m.mem.kind === 'unavailable'
-      ? h('p', { class: 'fm-note', 'data-key': 'unavailable-note' }, 'Memory unavailable: Orca reports only free memory for this machine right now, which is neither RAM in use nor memory pressure, so it is not shown or judged.')
+      ? h('p', { class: 'fm-note', 'data-key': 'unavailable-note' }, '内存数据不可用：Orca 目前仅报告空闲内存，无法反映 RAM 占用或内存压力，因此不展示，也不计入健康评估。')
       : null,
     used && m.mem.carriedSec !== null
-      ? h('p', { class: 'fm-note', 'data-key': 'carried-note' }, `Some of these figures are ${m.mem.carriedSec} s old: reading them on that Mac failed.`)
+      ? h('p', { class: 'fm-note', 'data-key': 'carried-note' }, `无法读取该 Mac 的部分数据，已沿用 ${m.mem.carriedSec} 秒前的读数。`)
       : null,
-    chart(m.mem, used ? 'RAM used' : m.mem.label, chartLabel(used ? 'RAM used' : m.mem.label, value, m.mem.stats), now, 'chart:mem'),
+    chart(m.mem, used ? 'RAM 占用' : m.mem.label, chartLabel(used ? 'RAM 占用' : m.mem.label, value, m.mem.stats), now, 'chart:mem'),
     used && m.mem.mac ? macRows(m) : null,
     m.mem.win ? winRows(m) : null
   )
@@ -728,16 +730,16 @@ function memorySection(m, now, suggest = null) {
 function workspacesSection(m) {
   return h(
     'section',
-    { class: 'fm-section', 'aria-label': 'Top workspaces', 'data-key': 'workspaces' },
-    h('h2', {}, 'Top workspaces'),
-    h('div', { class: 'fm-ws-head', 'aria-hidden': 'true' }, h('span', {}, 'Workspace'), h('span', {}, 'CPU'), h('span', {}, 'Memory')),
+    { class: 'fm-section', 'aria-label': '高占用工作区', 'data-key': 'workspaces' },
+    h('h2', {}, '高占用工作区'),
+    h('div', { class: 'fm-ws-head', 'aria-hidden': 'true' }, h('span', {}, '工作区'), h('span', {}, 'CPU'), h('span', {}, '内存')),
     h(
       'ol',
       { class: 'fm-ws-list' },
       m.workspaces.map((w) =>
         h(
           'li',
-          { class: 'fm-ws', 'data-key': `ws:${w.id}`, 'data-flip': '', 'aria-label': `${w.name}: CPU ${share(w.cpuPct)}, memory ${size(w.memBytes)}` },
+          { class: 'fm-ws', 'data-key': `ws:${w.id}`, 'data-flip': '', 'aria-label': `${w.name}：CPU ${share(w.cpuPct)}，内存 ${size(w.memBytes)}` },
           h('span', { class: 'fm-ws-name', title: w.repo ? `${w.name} (${w.repo})` : w.name }, w.name),
           h('span', { class: 'fm-ws-cpu' }, share(w.cpuPct)),
           h('span', { class: 'fm-ws-mem' }, size(w.memBytes)),
@@ -749,14 +751,14 @@ function workspacesSection(m) {
 }
 
 const INSTALL_TEXT = {
-  absent: 'Install Fleet Monitor on this machine for measured CPU, activity and processes',
-  installed: 'Fleet Monitor is installed on this machine but not running',
-  quiet: 'Fleet Monitor runs on this machine, but its readings are not arriving'
+  absent: '在此设备上安装 Fleet Monitor，查看实测 CPU、活动和进程',
+  installed: '此设备已安装 Fleet Monitor，但未运行',
+  quiet: '此设备正在运行 Fleet Monitor，但未收到读数'
 }
 /** On a Mac, installing it also replaces Orca's memory pressure figure with RAM in use. */
 const INSTALL_TEXT_MAC = {
   ...INSTALL_TEXT,
-  absent: 'Install Fleet Monitor on this machine for real RAM usage, activity and processes'
+  absent: '在此设备上安装 Fleet Monitor，查看实际 RAM 占用、活动和进程'
 }
 
 /** The install row's body, drawn closed too (hidden) so the toggle's aria-controls names it. One
@@ -767,13 +769,13 @@ function installBody(m, ui, open) {
   const hint = m.install
   const props = { class: 'fm-install-body', id: INSTALL_BODY_ID, hidden: !open }
   if (hint.reason === 'installed') {
-    return h('div', props, h('p', {}, 'Turn it on in Orca’s plugin settings on that machine. Full detail appears here within about half a minute.'))
+    return h('div', props, h('p', {}, '请在该设备的 Orca 插件设置中启用 Fleet Monitor，约半分钟后即可查看详情。'))
   }
   if (hint.reason === 'quiet') {
     return h(
       'div',
       props,
-      h('p', {}, 'Its “Publish this machine’s readings” setting may be off. Turn it on in Fleet Monitor’s settings on that machine.')
+      h('p', {}, '请在该设备的 Fleet Monitor 设置中检查并开启“发布本机读数”。')
     )
   }
   if (!hint.command) {
@@ -784,7 +786,7 @@ function installBody(m, ui, open) {
       h(
         'p',
         {},
-        `This machine’s name cannot be put in a command safely, so none is offered. On this computer, run ${hint.launcher ?? 'orca'} environment list to find its id, then ${hint.launcher ?? 'orca'} plugin install ${INSTALL_SOURCE} --environment=<that id>.`
+        `设备名无法安全地用于命令。请先在本机运行 ${hint.launcher ?? 'orca'} environment list 查找设备 ID，再运行 ${hint.launcher ?? 'orca'} plugin install ${INSTALL_SOURCE} --environment=<that id>（将 <that id> 替换为设备 ID）。`
       )
     )
   }
@@ -794,7 +796,7 @@ function installBody(m, ui, open) {
     h(
       'p',
       {},
-      'Run this here, on this computer. Orca lists what Fleet Monitor would be allowed to do and prints the command that approves it; nothing is installed until you run that one.'
+      '请在本机运行此命令。Orca 将列出 Fleet Monitor 请求的权限并给出授权命令。只有执行授权命令后才会安装。'
     ),
     commandBox(m, ui, hint.command)
   )
@@ -818,16 +820,16 @@ function commandBox(m, ui, command) {
       ),
       h(
         'button',
-        { type: 'button', class: 'fm-copy fm-ghost', 'data-action': 'copy', 'data-id': m.id, 'aria-label': copied ? 'Copied' : 'Copy the command' },
-        copied ? 'Copied' : 'Copy'
+        { type: 'button', class: 'fm-copy fm-ghost', 'data-action': 'copy', 'data-id': m.id, 'aria-label': copied ? '已复制' : '复制命令' },
+        copied ? '已复制' : '复制'
       )
     ),
-    failed ? h('p', { class: 'fm-note' }, 'Copying did not work here. The command is selected: press ⌘C or Ctrl+C.') : null,
+    failed ? h('p', { class: 'fm-note' }, '复制失败，已选中命令。请按 ⌘C 或 Ctrl+C 复制。') : null,
     // Present before anything is copied, so the change is announced.
     h(
       'p',
       { class: 'fm-sr', role: 'status', 'aria-live': 'polite', 'data-key': 'copy-status' },
-      copied ? 'Command copied' : failed ? 'Copying did not work. The command is selected.' : ''
+      copied ? '已复制命令' : failed ? '复制失败，已选中命令。' : ''
     )
   ]
 }
@@ -840,16 +842,16 @@ function commandBox(m, ui, command) {
 function versionWarning(m, ui) {
   const fm = m.fleetMonitor
   if (!fm?.outdated || !fm.newest) return null
-  const runs = fm.version ? `Fleet Monitor ${fm.version}` : `a Fleet Monitor older than ${FIRST_VERSIONED}`
-  const where = m.local ? 'This computer runs' : 'This machine runs'
+  const runs = fm.version ? `Fleet Monitor ${fm.version}` : `Fleet Monitor（早于 ${FIRST_VERSIONED}）`
+  const where = m.local ? '本机使用的是' : '此设备使用的是'
   return h(
     'section',
-    { class: 'fm-section fm-version-warn', 'aria-label': 'Fleet Monitor out of date', 'data-key': 'version-warn' },
-    h('h2', {}, 'Fleet Monitor is out of date here'),
-    h('p', {}, `${where} ${runs}; ${fm.newestOn ?? 'another machine'} runs ${fm.newest}. Update it so every machine reports the same readings.`),
+    { class: 'fm-section fm-version-warn', 'aria-label': 'Fleet Monitor 版本较旧', 'data-key': 'version-warn' },
+    h('h2', {}, '此设备的 Fleet Monitor 版本较旧'),
+    h('p', {}, `${where} ${runs}，${fm.newestOn ?? '另一台设备'} 使用的是 ${fm.newest}。请更新，以便所有设备提供相同的指标。`),
     fm.update
       ? commandBox(m, ui, fm.update)
-      : h('p', { class: 'fm-note' }, m.local ? 'Update it from Orca’s plugin settings on this computer.' : 'Update it from Orca’s plugin settings on that machine.')
+      : h('p', { class: 'fm-note' }, m.local ? '请在本机的 Orca 插件设置中更新。' : '请在该设备的 Orca 插件设置中更新。')
   )
 }
 
@@ -880,17 +882,17 @@ function factRow(f) {
   return h('div', { class: 'fm-fact' }, h('dt', {}, f.k), h('dd', {}, f.v, f.note ? h('span', { class: 'fm-fact-note' }, f.note) : null))
 }
 
-function factsSection(title, facts) {
+function factsSection(key, title, facts) {
   return h(
     'section',
-    { class: 'fm-section', 'aria-label': title, 'data-key': `facts:${title}` },
+    { class: 'fm-section', 'aria-label': title, 'data-key': `facts:${key}` },
     h('h2', {}, title),
     h('dl', { class: 'fm-facts' }, facts.map(factRow))
   )
 }
 
 function chipLabel(m) {
-  return m.platform === 'darwin' && /apple/i.test(m.chip ?? '') ? 'Chip' : 'CPU'
+  return m.platform === 'darwin' && /apple/i.test(m.chip ?? '') ? '芯片' : 'CPU'
 }
 
 /** The CPU's and the GPU's temperature, in °C or, with the setting on, °F. A Windows machine's
@@ -901,30 +903,30 @@ function tempFacts(m, fahrenheit) {
   const t = m.temp
   if (!t) return []
   const facts = []
-  if (t.cpuC !== null) facts.push(t.cpuZone ? { k: 'Thermal zone', v: temperature(t.cpuC, fahrenheit), note: 'ACPI, may not be the CPU' } : { k: 'CPU temperature', v: temperature(t.cpuC, fahrenheit) })
-  if (t.gpuC !== null || t.gpuOff) facts.push({ k: 'GPU temperature', v: temperature(t.gpuC, fahrenheit), note: t.gpuOff ? 'idle' : '' })
+  if (t.cpuC !== null) facts.push(t.cpuZone ? { k: '热区温度', v: temperature(t.cpuC, fahrenheit), note: 'ACPI，不一定是 CPU 温度' } : { k: 'CPU 温度', v: temperature(t.cpuC, fahrenheit) })
+  if (t.gpuC !== null || t.gpuOff) facts.push({ k: 'GPU 温度', v: temperature(t.gpuC, fahrenheit), note: t.gpuOff ? '空闲' : '' })
   return facts
 }
 
 function systemFacts(m, fahrenheit) {
   const facts = []
   if (m.tier === 'basic') {
-    if (m.cores) facts.push({ k: 'Cores', v: String(m.cores) })
+    if (m.cores) facts.push({ k: '核心数', v: String(m.cores) })
   } else if (m.chip) facts.push({ k: chipLabel(m), v: m.chip })
   if (m.load) {
     const full = m.load.five !== null && m.load.fifteen !== null
-    facts.push({ k: 'Load avg', v: loads(m.load), note: full ? '1m · 5m · 15m' : '1m' })
+    facts.push({ k: '平均负载', v: loads(m.load), note: full ? '1m · 5m · 15m' : '1m' })
   }
   facts.push(...tempFacts(m, fahrenheit))
-  if (m.uptimeSec !== null) facts.push({ k: 'Uptime', v: duration(m.uptimeSec) })
-  if (m.orca) facts.push({ k: 'Orca itself', v: `${share(m.orca.cpuPct)} CPU · ${size(m.orca.memBytes)}` })
+  if (m.uptimeSec !== null) facts.push({ k: '运行时间', v: duration(m.uptimeSec) })
+  if (m.orca) facts.push({ k: 'Orca 自身', v: `${share(m.orca.cpuPct)} CPU · ${size(m.orca.memBytes)}` })
   const fm = m.fleetMonitor
   if (fm) {
-    const version = fm.version ?? (fm.legacy ? `older than ${FIRST_VERSIONED}` : 'not known')
+    const version = fm.version ?? (fm.legacy ? `早于 ${FIRST_VERSIONED}` : '未知')
     facts.push({
       k: 'Fleet Monitor',
       v: fm.outdated ? h('span', { class: 'fm-version-old' }, version) : version,
-      note: fm.outdated ? `out of date · ${fm.newest} is newest` : ''
+      note: fm.outdated ? `版本较旧 · 设备中最新为 ${fm.newest}` : ''
     })
   }
   return facts
@@ -943,10 +945,10 @@ function offlineSection(m, ui, now) {
       h(
         'div',
         { class: 'fm-offline-text' },
-        h('h2', {}, `${m.name} is offline`),
+        h('h2', {}, `${m.name} 已离线`),
         seen
-          ? since('p', {}, 'Last seen {ago}. Live charts come back as soon as it reconnects.', m.lastSeenAt, now)
-          : h('p', {}, 'Orca has not reached it since Fleet Monitor started. Live charts start as soon as it answers.'),
+          ? since('p', {}, '上次在线：{ago}。重新连接后将恢复实时图表。', m.lastSeenAt, now)
+          : h('p', {}, '自 Fleet Monitor 启动以来，Orca 尚未连接到此设备。连接后将显示实时图表。'),
         m.error ? h('p', { class: 'fm-error-text' }, m.error) : null
       )
     ),
@@ -954,7 +956,7 @@ function offlineSection(m, ui, now) {
       'button',
       // aria-disabled, not disabled: a disabled button drops keyboard focus to the page.
       { type: 'button', class: 'fm-btn fm-ghost', 'data-action': 'retry', 'data-id': m.id, 'aria-disabled': retrying ? 'true' : null },
-      retrying ? 'Retrying…' : 'Retry connection'
+      retrying ? '正在重试…' : '重新连接'
     )
   )
 }
@@ -998,12 +1000,12 @@ function detail(m, ui, now, act, list, fahrenheit) {
     // Why part of this tab is missing (a Windows machine whose PowerShell cannot run the reader).
     if (act?.notice) sections.push(h('p', { class: 'fm-notice', 'data-key': 'activity-notice' }, act.notice))
   } else if (m.status === 'connecting') {
-    sections.push(h('section', { class: 'fm-section fm-skel', 'aria-label': 'Connecting', 'data-key': 'waiting' }, skeletonMetrics()))
+    sections.push(h('section', { class: 'fm-section fm-skel', 'aria-label': '连接中', 'data-key': 'waiting' }, skeletonMetrics()))
   } else if (!m.online) {
     if (m.lost) sections.push(lostSection(m, now))
     sections.push(offlineSection(m, ui, now))
     const facts = lastKnownFacts(m)
-    if (facts.length > 0) sections.push(factsSection('Last known', facts))
+    if (facts.length > 0) sections.push(factsSection('Last known', '上次读数', facts))
   } else {
     if (m.lost) sections.push(lostSection(m, now))
     if (warning) sections.push(warning)
@@ -1011,7 +1013,7 @@ function detail(m, ui, now, act, list, fahrenheit) {
     if (m.workspaces.length > 0) sections.push(workspacesSection(m))
     if (m.install) sections.push(installRow(m, ui))
     const facts = systemFacts(m, fahrenheit)
-    if (facts.length > 0) sections.push(factsSection('System', facts))
+    if (facts.length > 0) sections.push(factsSection('System', '系统', facts))
     if (act?.notice) sections.push(h('p', { class: 'fm-notice', 'data-key': 'activity-notice' }, act.notice))
   }
   const panel = act?.tabs ? { role: 'tabpanel', id: TAB_PANEL_ID, 'aria-labelledby': TAB_IDS[tab] } : {}
@@ -1372,8 +1374,8 @@ export function mountFleetView(
 
   /** "Build Box, place 2 of 5". */
   function placeSpoken(id, ids) {
-    const name = fleet.machines.find((m) => m.id === id)?.name ?? 'Machine'
-    return `${name}, place ${ids.indexOf(id) + 1} of ${ids.length}`
+    const name = fleet.machines.find((m) => m.id === id)?.name ?? '设备'
+    return `${name}，第 ${ids.indexOf(id) + 1} 台，共 ${ids.length} 台`
   }
 
   /** Keeps `ids` as the overview's order, said for screen readers as it now stands (a machine may

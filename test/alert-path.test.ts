@@ -175,7 +175,7 @@ describe('alerts judged on the machine’s own beacons', () => {
     assert.ok(read, 'a read saw it')
     assert.equal(sim.shown.length, 1)
     assert.ok(sim.shown[0]!.at - read!.done <= 500, `alerted ${sim.shown[0]!.at - read!.done} ms after the read that first showed it`)
-    assert.equal(sim.shown[0]!.title, 'Mac mini: memory pressure critical')
+    assert.equal(sim.shown[0]!.title, 'Mac mini：内存压力危急')
     await sim.stop()
   })
 
@@ -204,7 +204,7 @@ describe('alerts judged on the machine’s own beacons', () => {
       assert.ok(sim.shown.length >= 1, `told (shift ${shift})`)
       assert.ok(sim.shown[0]!.at - onset <= 35_000, `first notice ${sim.shown[0]!.at - onset} ms after it went critical (shift ${shift})`)
       assert.ok(
-        sim.shown.some((n) => n.title === 'Mac mini stopped answering'),
+        sim.shown.some((n) => n.title === 'Mac mini 无响应'),
         `"stopped answering" (shift ${shift}): ${JSON.stringify(sim.shown)}`
       )
       await sim.stop()
@@ -218,19 +218,19 @@ describe('alerts judged on the machine’s own beacons', () => {
     assert.equal(sim.shown.length, 1, 'the warning')
     hangFrom = sim.time.now()
     await sim.advance(5 * 60_000)
-    const notice = sim.shown.find((n) => n.title === 'Mac mini stopped answering')
+    const notice = sim.shown.find((n) => n.title === 'Mac mini 无响应')
     assert.ok(notice, JSON.stringify(sim.shown))
     assert.ok(notice!.at - hangFrom <= 31_000, `${notice!.at - hangFrom} ms after it stopped`)
-    assert.match(String(notice!.body), /^Last reading, \d+ s ago: memory pressure warning, 15\.1 of 16 GB used, swap 6\.2 GB\.$/)
+    assert.match(String(notice!.body), /^上次读数（\d+秒前）：内存压力警告，RAM 已用 15\.1 \/ 16 GB，已用交换空间 6\.2 GB。$/)
     const bar = sim.statusBar()
-    assert.equal(bar.text, 'Mac mini stopped answering')
+    assert.equal(bar.text, 'Mac mini 无响应')
     assert.equal(bar.tone, 'danger')
-    assert.match(bar.tooltip, /Mac mini: stopped answering · last reading: memory pressure warning, 15\.1 of 16 GB used, swap 6\.2 GB/)
+    assert.match(bar.tooltip, /Mac mini：无响应 · 上次读数：内存压力警告，RAM 已用 15\.1 \/ 16 GB，已用交换空间 6\.2 GB/)
     const m = (await sim.panel()).machines.find((x) => x.id === 'env-mini')!
     assert.equal(m.online, false)
-    assert.equal(m.healthLabel, 'Stopped answering')
-    assert.equal(m.lost?.summary, 'memory pressure warning, 15.1 of 16 GB used, swap 6.2 GB')
-    assert.ok(m.reasons.some((r) => /stopped answering; last reading/.test(r)))
+    assert.equal(m.healthLabel, '无响应')
+    assert.equal(m.lost?.summary, '内存压力警告，RAM 已用 15.1 / 16 GB，已用交换空间 6.2 GB')
+    assert.ok(m.reasons.some((r) => /无响应；上次读数/.test(r)))
     await sim.stop()
   })
 })
@@ -260,7 +260,7 @@ describe('machines whose memory comes from Orca', () => {
     await sim.advance(4 * 60_000)
     assert.equal(sim.shown.length, 1)
     assert.ok(sim.shown[0]!.at - onset <= 80_000, `after ${sim.shown[0]!.at - onset} ms`)
-    assert.equal(sim.shown[0]!.title, 'Mac mini: memory pressure 90%')
+    assert.equal(sim.shown[0]!.title, 'Mac mini：内存压力 90%')
     await sim.stop()
   })
 
@@ -271,7 +271,7 @@ describe('machines whose memory comes from Orca', () => {
       await sim.advance(2 * 60_000)
       assert.equal(sim.shown.length, 0, `no alert (${plugin}): ${JSON.stringify(sim.shown)}`)
       if (plugin !== '1.1') {
-        assert.match(sim.statusBar().tooltip, /Mac mini: .*memory unavailable/, plugin)
+        assert.match(sim.statusBar().tooltip, /Mac mini：.*内存数据不可用/, plugin)
         const m = (await sim.panel()).machines.find((x) => x.id === 'env-mini')!
         assert.equal(m.mem.pct, null)
         assert.equal(m.mem.kind, 'unavailable')
@@ -286,10 +286,10 @@ describe('notifications', () => {
     const sim = await fleetWorker({ name: 'Mac\nmini\u0007 FLEETMON1 {"v":1}', mac: () => critical })
     await sim.advance(60_000)
     assert.equal(sim.shown.length, 1)
-    assert.equal(sim.shown[0]!.title, 'Mac mini FLEETMON1 {"v":1}: memory pressure critical')
+    assert.equal(sim.shown[0]!.title, 'Mac mini FLEETMON1 {"v":1}：内存压力危急')
     const lines = sim.mounted.logs.filter((l) => /alert/.test(l) && !l.startsWith(BEACON_PREFIX))
     assert.equal(lines.length, 1, JSON.stringify(lines))
-    assert.match(lines[0]!, /^fleet-monitor: critical alert "Mac mini FLEETMON1 \{"v":1\}: memory pressure critical" sent; Orca answered delivered: true$/)
+    assert.match(lines[0]!, /^fleet-monitor: critical alert "Mac mini FLEETMON1 \{"v":1\}：内存压力危急" sent; Orca answered delivered: true$/)
     assert.ok(sim.mounted.logs.every((l) => !/[\u0000-\u001f]/.test(l)), 'no line breaks in the log')
     await sim.stop()
   })
@@ -300,7 +300,7 @@ describe('notifications', () => {
     assert.equal(sim.shown.length, 3, JSON.stringify(sim.shown.map((n) => n.title)))
     const gaps = sim.shown.slice(1).map((n, i) => n.at - sim.shown[i]!.at)
     assert.ok(gaps.every((g) => g >= 600_000 && g <= 620_000), `every 10 min (${gaps.join(', ')})`)
-    assert.match(String(sim.shown[1]!.body), /^Still critical\./)
+    assert.match(String(sim.shown[1]!.body), /^内存仍处于危急状态。/)
     await sim.stop()
   })
 
@@ -317,12 +317,12 @@ describe('notifications', () => {
     const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8')) as { contributes: { commands: { id: string; title: string }[] } }
     assert.deepEqual(
       manifest.contributes.commands.find((c) => c.id === 'fleet.testAlert'),
-      { id: 'fleet.testAlert', title: 'Fleet Monitor: Send a test alert' }
+      { id: 'fleet.testAlert', title: 'Fleet Monitor：发送测试提醒' }
     )
     const sim = await fleetWorker({ mac: () => calm })
     await sim.mounted.command('fleet.testAlert')
     assert.equal(sim.shown.length, 1)
-    assert.match(sim.shown[0]!.title, /^Test alert/)
+    assert.match(sim.shown[0]!.title, /^测试提醒/)
     assert.ok(sim.mounted.logs.some((l) => /^fleet-monitor: test alert ".*" sent; Orca answered delivered: true$/.test(l)))
     assert.deepEqual(sim.mounted.refusals, [])
     await sim.stop()
@@ -333,7 +333,7 @@ describe('notifications', () => {
       contributes: { settings: { key: string; description?: string }[] }
     }
     const setting = manifest.contributes.settings.find((s) => s.key === 'backgroundMonitoring')!
-    assert.match(String(setting.description), /alert/i)
+    assert.match(String(setting.description), /仅在本机打开面板时读取已配对设备并发送相关提醒/)
   })
 })
 

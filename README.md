@@ -1,3 +1,14 @@
+## 简体中文试用版 · v1.5.1
+
+这是基于上游 `062383bf` 的本地副本。面板、状态栏、命令、设置和通知使用简体中文，不随 Orca 语言切换。下方英文文档里的安装命令指向上游原版，不是这个副本。
+
+1. 先停用原版 `mswdev.fleet-monitor`，避免重复采集和提醒。不必卸载原版，也不必在远程设备上安装中文版。
+2. 将中文版 ZIP 解压到新文件夹，在含 `orca-plugin.json` 的目录中运行 `orca plugin inspect .`，确认是 `local.fleet-monitor`，再运行 `orca plugin install . --environment local` 查看授权请求。只有信任这份代码时，才自行执行 Orca 给出的确认命令。
+3. 与原版一样，它以当前用户权限运行 Node.js 进程，可管理自身设置和发送通知。默认开启后台监控、内存提醒及本机读数发布，已配对的桌面端可读取部分进程名，Mac 和 Linux 上还包括进程所属用户。试用版设置独立，不要假定会沿用原版的隐私选项。
+4. 恢复英文时，先停用或移除 `local.fleet-monitor`，再启用原版。本地副本不会自动合入上游更新。
+
+---
+
 <div align="center">
 
 <img src="media/icon.png" alt="Fleet Monitor icon" width="112" height="112">

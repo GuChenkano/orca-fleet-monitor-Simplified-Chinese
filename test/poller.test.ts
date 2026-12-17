@@ -161,7 +161,7 @@ describe('failures and back-off', () => {
     await t.drain()
     assert.equal(t.machine('env-a')?.state.status, 'offline')
     assert.equal(t.machine('env-a')?.state.health.level, 'unknown')
-    assert.match(t.machine('env-a')?.state.error ?? '', /timed out/)
+    assert.match(t.machine('env-a')?.state.error ?? '', /超时/)
     const callTimes: number[] = [t.time.now()]
     for (let s = 1; s <= 40; s += 1) {
       t.time.advance(1_000)

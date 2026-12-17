@@ -26,8 +26,8 @@ import { WindowsSystemReader } from './win-system.ts'
  *  hostname up to its first dot (`build-box.local` and `desk.localdomain` lose their suffix). */
 export function localMachineName(hostname = os.hostname()): string {
   const trimmed = hostname.trim()
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmed) || trimmed.includes(':')) return trimmed || 'This machine'
-  return trimmed.split('.')[0] || 'This machine'
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmed) || trimmed.includes(':')) return trimmed || '本机'
+  return trimmed.split('.')[0] || '本机'
 }
 
 /** How far the wall clock may run ahead of the monotonic one between two readings before it is

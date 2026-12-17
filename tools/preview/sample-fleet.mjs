@@ -75,7 +75,7 @@ export const FLEET = {
         pressureHistory: [60, 62, 63, 65, 66, 68, 69, 71, 72, 74, 75, 77, 78, 80, 81, 82, 83, 84, 85, 86, 87, 88, 88, 89, 89, 90, 90, 91, 91, 91],
         mac: { appGb: 78.4, wiredGb: 12.6, compressedGb: 24.2, cachedGb: 6.1, swapUsedGb: 9.8, swapTotalGb: 11, level: 'warning', available: 9, swapIn: 14, swapOut: 220 },
         level: 'strained',
-        reasons: ['macOS memory pressure warning, 9% available', 'memory pressure 91% ≥ 88%']
+        reasons: ['macOS 内存压力警告，可用 9%', '内存压力 91% ≥ 88%']
       },
       workspaces: [
         { name: 'ml-eval-harness', cpu: 38, memGb: 31.6 },
@@ -113,7 +113,7 @@ export const FLEET = {
         pressureHistory: [51, 51, 52, 52, 53, 53, 53, 54, 54, 54, 55, 55, 55, 55, 56, 56, 56, 56, 57, 57, 57, 57, 57, 58, 58, 58, 58, 58, 58, 58],
         mac: { appGb: 7.9, wiredGb: 2.3, compressedGb: 2.9, cachedGb: 1.6, swapUsedGb: 4.6, swapTotalGb: 6, level: 'normal', available: 42, swapIn: 35, swapOut: 150 },
         level: 'busy',
-        reasons: ['swapping out 2.3 MB/s for 30 s with 4.6 GB of swap in use (≥ 4 GB, a quarter of RAM)']
+        reasons: ['持续换出 2.3 MB/s 达 30 秒，已用交换空间 4.6 GB（≥ 4 GB，即 RAM 的四分之一）']
       },
       workspaces: [
         { name: 'ci-runner-pool', cpu: 34, memGb: 4.1 },
@@ -223,7 +223,7 @@ function toMachineView(m, now, thresholds) {
   const cpuLevel = basic ? null : health(m.cpu.pct, thresholds.cpu)
   const threshold = (lvl, t) => (lvl === 'critical' ? t.critical : lvl === 'strained' ? t.strained : t.busy)
   const memLevel = used ? m.mem.level : health(m.mem.pct, thresholds.memory)
-  const memReasons = used ? m.mem.reasons : memLevel === 'ok' ? [] : [`memory pressure ${Math.round(m.mem.pct)}% ≥ ${threshold(memLevel, thresholds.memory)}%`]
+  const memReasons = used ? m.mem.reasons : memLevel === 'ok' ? [] : [`内存压力 ${Math.round(m.mem.pct)}% ≥ ${threshold(memLevel, thresholds.memory)}%`]
   const level = cpuLevel !== null && rank[cpuLevel] >= rank[memLevel] ? cpuLevel : memLevel
   const reasons = level === 'ok' ? [] : [
     ...(cpuLevel === level ? [`CPU ${Math.round(m.cpu.pct)}% ≥ ${threshold(level, thresholds.cpu)}%`] : []),
@@ -256,7 +256,7 @@ function toMachineView(m, now, thresholds) {
     online: m.online,
     lastSeenAt,
     latencyMs: local ? null : 320,
-    error: m.online ? null : 'orca diagnostics memory timed out',
+    error: m.online ? null : 'orca diagnostics memory 超时',
     host: {
       hostname: basic ? null : m.id,
       platform: basic ? null : 'darwin',

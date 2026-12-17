@@ -32,12 +32,12 @@ export function parseEnvelope(stdout: string, stderr = ''): Envelope {
       return {
         ok: false,
         code: clipText(error.code, TEXT_LIMITS.label, 'cli_error') || 'cli_error',
-        message: clipText(error.message, TEXT_LIMITS.message, 'The Orca CLI reported an error')
+        message: clipText(error.message, TEXT_LIMITS.message, 'Orca CLI 报错')
       }
     }
   }
   const hint = clipText((stderr || stdout).trim().split('\n')[0] ?? '', 200)
-  return { ok: false, code: 'bad_output', message: hint || 'The Orca CLI printed no JSON' }
+  return { ok: false, code: 'bad_output', message: hint || 'Orca CLI 未输出 JSON' }
 }
 
 function parseJsonObject(text: string): Record<string, unknown> | null {

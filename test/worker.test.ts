@@ -29,7 +29,7 @@ function fakeDeps(time: FakeTime, cli: FakeCli, override: { cliPath?: string | n
     },
     resolveCli: (cliPath) =>
       cliPath === '/bad/orca'
-        ? { path: null, source: 'setting', tried: [cliPath], error: 'The CLI path in settings cannot be run: /bad/orca' }
+        ? { path: null, source: 'setting', tried: [cliPath], error: '无法运行设置中指定的 CLI：/bad/orca' }
         : { path: override.cliPath ?? '/fake/orca', source: 'bundled', tried: [], error: null },
     createRunner: () => ({ run: cli.run, stop: () => {} }),
     localName: () => 'this-desktop',
@@ -93,7 +93,7 @@ test('the worker module has the shape Orca calls', () => {
   assert.equal(worker.localMachineName('build-box.local'), 'build-box')
   assert.equal(worker.localMachineName('Example.localdomain'), 'Example')
   assert.equal(worker.localMachineName('192.0.2.7'), '192.0.2.7')
-  assert.equal(worker.localMachineName(''), 'This machine')
+  assert.equal(worker.localMachineName(''), '本机')
 })
 
 test("the worker reads its version from its manifest, and only a plain version", () => {
@@ -125,7 +125,7 @@ test('answers fleet.snapshot and fleet.heartbeat, and a heartbeat turns on fast 
 })
 
 test('this computer is tagged by its platform from the first answer, before the sampler has read it', async () => {
-  for (const [platform, tag] of [['darwin', 'This Mac'], ['win32', 'This PC'], ['linux', 'This machine']] as const) {
+  for (const [platform, tag] of [['darwin', '这台 Mac'], ['win32', '这台 PC'], ['linux', '本机']] as const) {
     const t = await mount({}, undefined, { platform })
     const snap = (await t.mounted.request('fleet.snapshot')) as FleetSnapshot
     assert.equal(t.monitor().poller.entries()[0]?.state.host.hostname, null, 'no sample yet')
@@ -168,7 +168,7 @@ test('posts fleet.update to open panels and keeps the status bar item current', 
   const statusCalls = t.host.callsOf('statusBar.update') as { id: string; text: string; tone: string }[]
   assert.ok(statusCalls.length >= 1)
   assert.equal(statusCalls[statusCalls.length - 1]!.id, 'fleet')
-  assert.match(statusCalls[statusCalls.length - 1]!.text, /Build Box busy|machines ok/)
+  assert.match(statusCalls[statusCalls.length - 1]!.text, /Build Box 繁忙|台设备正常/)
   assert.deepEqual(t.mounted.refusals, [])
   await t.mounted.deactivate()
 })
@@ -186,7 +186,7 @@ test('reads settings, and follows a change', async () => {
   await t.orca().settings.set('cliPath', '/bad/orca')
   await t.settle()
   const snap = (await t.mounted.request('fleet.snapshot')) as FleetSnapshot
-  assert.match(snap.cli.error ?? '', /cannot be run/)
+  assert.match(snap.cli.error ?? '', /无法运行设置中指定的 CLI/)
   assert.deepEqual(t.mounted.refusals, [])
   await t.mounted.deactivate()
 })
@@ -405,7 +405,7 @@ test('with background monitoring off, a machine only publishes its beacon until 
   const last = status[status.length - 1]!
   // (The fake sampler's CPU climbs with every reading, so this computer's own level varies.)
   assert.ok(!/Build Box/.test(last.text) && !/Build Box/.test(last.tooltip), 'paired machines are not summed up from stale readings')
-  assert.match(last.tooltip, /background monitoring is off/)
+  assert.match(last.tooltip, /后台监控已关闭/)
   await t.mounted.deactivate()
 })
 

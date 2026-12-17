@@ -53,7 +53,7 @@ function stubMachine(state: Pick<MachineState, 'id' | 'name' | 'kind'>): Machine
     online: false,
     lastSeenAt: null,
     latencyMs: null,
-    error: 'Its readings could not be sent to this panel',
+    error: '无法将此设备的读数发送到面板',
     host: { hostname: null, platform: null, arch: null, cpuModel: null, cores: null, uptimeSec: null },
     cpu: { percent: null, source: null, perCore: null, groups: null },
     memory: null,

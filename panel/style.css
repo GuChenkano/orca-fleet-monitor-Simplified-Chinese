@@ -29,7 +29,7 @@
   --fm-health-critical: #b91c1c;
   --fm-data: var(--fm-health-ok);
   --fm-lift: rgb(0 0 0 / 0.22);
-  --fm-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  --fm-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Microsoft YaHei UI', 'PingFang SC', monospace;
 }
 
 /* Dark: Orca's `dark` class, or the system setting when nothing says otherwise (the preview). */
@@ -114,12 +114,11 @@ body {
 .fm {
   display: block;
   width: 100%;
-  min-width: 220px;
   max-width: 700px;
   padding: 0 clamp(8px, 4%, 14px) 16px;
   background: var(--fm-bg);
   color: var(--fm-fg);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.35;
 }
@@ -705,6 +704,11 @@ body {
 .fm-reasons {
   color: var(--fm-level, var(--fm-muted-fg));
   font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 .fm-detail-name {
   min-width: 0;
@@ -1785,9 +1789,10 @@ body {
 }
 .fm-disks-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 2px 8px;
   min-width: 0;
 }
 .fm-vols {
@@ -1863,6 +1868,13 @@ body {
 /* Narrow: one number per row (the one the list is sorted by; CPU when sorted by name), and the
  * sort control is its icon. */
 @media (max-width: 299px) {
+  .fm-detail-name-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .fm-detail-name {
+    max-width: calc(100% - 16px);
+  }
   .fm-proc-head,
   .fm-proc-row,
   .fm-proc-skel-row {

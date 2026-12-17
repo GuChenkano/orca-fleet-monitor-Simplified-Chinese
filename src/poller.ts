@@ -507,9 +507,9 @@ export class FleetPoller {
     if (result.spawnError) {
       envelope = { ok: false, code: 'spawn_failed', message: clipText(result.spawnError, TEXT_LIMITS.message) }
     } else if (result.timedOut) {
-      envelope = { ok: false, code: 'timeout', message: `orca ${args[0]} ${args[1] ?? ''} timed out` }
+      envelope = { ok: false, code: 'timeout', message: `orca ${args[0]} ${args[1] ?? ''} 超时` }
     } else if (result.truncated) {
-      envelope = { ok: false, code: 'too_large', message: 'The Orca CLI printed more than the output cap' }
+      envelope = { ok: false, code: 'too_large', message: 'Orca CLI 输出超出上限' }
     } else {
       envelope = parseEnvelope(result.stdout, result.stderr)
     }
@@ -658,7 +658,7 @@ export class FleetPoller {
       const before = slot.state
       slot.failures += 1
       slot.callFailed = true
-      slot.error = envelope.ok ? 'Unexpected diagnostics answer' : envelope.message
+      slot.error = envelope.ok ? '诊断响应异常' : envelope.message
       if (slot.kind === 'remote') {
         // One missed read keeps the last data; a second, or never having connected, is offline.
         if (slot.failures >= 2 || slot.status !== 'online') {

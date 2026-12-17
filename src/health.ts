@@ -2,6 +2,8 @@
 import type { Health, HealthLevel, HealthThresholds, MachineState, MacMemory } from './model.ts'
 
 export const HEALTH_ORDER: readonly HealthLevel[] = ['ok', 'busy', 'strained', 'critical']
+export const HEALTH_LABELS = { ok: '正常', busy: '繁忙', strained: '紧张', critical: '危急', unknown: '等待中' }
+export const PRESSURE_LABELS = { warning: '警告', critical: '危急' }
 
 export type HealthSettings = { cpu: HealthThresholds; memory: HealthThresholds }
 
@@ -104,20 +106,20 @@ function memoryParts(memory: MemoryInput, thresholds: HealthThresholds, rules: M
   if (memory.kind === 'unavailable') return parts
   if (memory.kind !== 'used') {
     const level = levelFor(memory.percent, t)
-    const what = memory.kind === 'pressure' ? 'memory pressure' : 'memory'
+    const what = memory.kind === 'pressure' ? '内存压力' : '内存'
     judged(level, `${what} ${Math.round(memory.percent)}% ≥ ${thresholdOf(level, t)}%`)
     return parts
   }
   const mac = memory.mac ?? null
   const fresh = macFiguresFresh(mac)
   if (fresh.kernel && (mac?.pressure === 'critical' || mac?.pressure === 'warning')) {
-    const left = mac.availablePercent === null ? '' : `, ${Math.round(mac.availablePercent)}% available`
-    judged(mac.pressure === 'critical' ? 'critical' : 'strained', `macOS memory pressure ${mac.pressure}${left}`)
+    const left = mac.availablePercent === null ? '' : `，可用 ${Math.round(mac.availablePercent)}%`
+    judged(mac.pressure === 'critical' ? 'critical' : 'strained', `macOS 内存压力${PRESSURE_LABELS[mac.pressure]}${left}`)
   }
   const pressure = memory.pressurePercent
   if (fresh.kernel && typeof pressure === 'number' && Number.isFinite(pressure)) {
     const level = levelFor(pressure, t)
-    judged(level, `memory pressure ${Math.round(pressure)}% ≥ ${thresholdOf(level, t)}%`)
+    judged(level, `内存压力 ${Math.round(pressure)}% ≥ ${thresholdOf(level, t)}%`)
   }
   if (!fresh.ram) return parts
   const busyAt = Math.min(100, Math.max(1, rules.ramUsedBusyPercent))
@@ -125,13 +127,13 @@ function memoryParts(memory: MemoryInput, thresholds: HealthThresholds, rules: M
   const total = memory.total ?? 0
   judged(
     memory.percent >= busyAt ? 'busy' : 'ok',
-    `RAM ${Math.round(memory.percent)}% used (${gbText(used)} of ${gbText(total)} GB) ≥ ${busyAt}%`
+    `RAM 已用 ${Math.round(memory.percent)}%（${gbText(used)} / ${gbText(total)} GB）≥ ${busyAt}%`
   )
   if (mac && mac.sustainedSwapOutsPerSec !== null && mac.swapUsed !== null && total > 0) {
     const quarter = total / 4
     judged(
       mac.swapUsed >= quarter ? 'busy' : 'ok',
-      `swapping out ${mbPerSec(mac.sustainedSwapOutsPerSec, mac.pageSize)} MB/s for 30 s with ${gbText(mac.swapUsed)} GB of swap in use (≥ ${gbText(quarter)} GB, a quarter of RAM)`
+      `持续换出 ${mbPerSec(mac.sustainedSwapOutsPerSec, mac.pageSize)} MB/s 达 30 秒，已用交换空间 ${gbText(mac.swapUsed)} GB（≥ ${gbText(quarter)} GB，即 RAM 的四分之一）`
     )
   }
   return parts
@@ -170,7 +172,7 @@ export function assessHealth(
     }
   }
   if (parts.length === 0) {
-    return { level: 'unknown', reasons: ['no data yet'], cpu, memory }
+    return { level: 'unknown', reasons: ['暂无数据'], cpu, memory }
   }
   const worst = parts.reduce((a, b) => (rank(b.level) > rank(a.level) ? b : a))
   return {
@@ -213,19 +215,19 @@ export function memoryElevated(memory: MemoryInput | null | undefined, settings:
  *  pressure critical, 15.8 of 16 GB used, swap 9.1 GB" for a Mac's own reading, "memory pressure
  *  90% of 32 GB" for Orca's reading of a Mac, "memory 90% of 32 GB" elsewhere. */
 export function memorySummary(memory: MemoryInput | null | undefined): string {
-  if (!memory || memory.kind === 'unavailable' || !memory.reliable) return 'memory unknown'
+  if (!memory || memory.kind === 'unavailable' || !memory.reliable) return '内存占用未知'
   const total = memory.total ?? 0
   if (memory.kind === 'used') {
     const mac = memory.mac ?? null
     const parts: string[] = []
-    if (mac?.pressure === 'warning' || mac?.pressure === 'critical') parts.push(`memory pressure ${mac.pressure}`)
-    else if (typeof memory.pressurePercent === 'number' && Number.isFinite(memory.pressurePercent)) parts.push(`memory pressure ${Math.round(memory.pressurePercent)}%`)
-    parts.push(`${gbText(memory.used ?? 0)} of ${gbText(total)} GB used`)
-    if (mac?.swapUsed !== null && mac?.swapUsed !== undefined && mac.swapUsed > 0) parts.push(`swap ${gbText(mac.swapUsed)} GB`)
-    return parts.join(', ')
+    if (mac?.pressure === 'warning' || mac?.pressure === 'critical') parts.push(`内存压力${PRESSURE_LABELS[mac.pressure]}`)
+    else if (typeof memory.pressurePercent === 'number' && Number.isFinite(memory.pressurePercent)) parts.push(`内存压力 ${Math.round(memory.pressurePercent)}%`)
+    parts.push(`RAM 已用 ${gbText(memory.used ?? 0)} / ${gbText(total)} GB`)
+    if (mac?.swapUsed !== null && mac?.swapUsed !== undefined && mac.swapUsed > 0) parts.push(`已用交换空间 ${gbText(mac.swapUsed)} GB`)
+    return parts.join('，')
   }
-  const what = memory.kind === 'pressure' ? 'memory pressure' : 'memory'
-  return total > 0 ? `${what} ${Math.round(memory.percent)}% of ${gbText(total)} GB` : `${what} ${Math.round(memory.percent)}%`
+  const what = memory.kind === 'pressure' ? '内存压力' : '内存'
+  return total > 0 ? `${what} ${Math.round(memory.percent)}%（共 ${gbText(total)} GB）` : `${what} ${Math.round(memory.percent)}%`
 }
 
 /** CPU read by a sampler (here or in a remote's beacon), as opposed to estimated from load. */

@@ -66,8 +66,8 @@ export async function openOwnPanel(run: CommandRunner, pluginId: string, workerF
   const pathKey = workerFile ? pluginKeyFromPath(workerFile, pluginId) : null
   const list = await run(['plugin', 'list', '--json'], { timeoutMs: 10_000 })
   const key = chooseOwnKey(listed(list.stdout, list.stderr, pluginId), pathKey, pluginId)
-  if (!key) throw new Error('Fleet Monitor could not find itself in `orca plugin list`')
+  if (!key) throw new Error('在 `orca plugin list` 中找不到 Fleet Monitor')
   const opened = await run(['plugin', 'open', key, '--panel', PANEL_ID, '--json'], { timeoutMs: 10_000 })
   const envelope = parseEnvelope(opened.stdout, opened.stderr)
-  if (!envelope.ok) throw new Error(`orca plugin open failed: ${envelope.message}`)
+  if (!envelope.ok) throw new Error(`执行 orca plugin open 失败：${envelope.message}`)
 }

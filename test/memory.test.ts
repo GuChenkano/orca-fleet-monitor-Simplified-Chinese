@@ -84,8 +84,8 @@ describe('memory alerts', () => {
       name: 'Mac mini',
       level: 'strained',
       kind: 'strained',
-      title: 'Mac mini: memory pressure warning',
-      body: '15.1 of 16 GB used, swap 6.2 GB. Memory strained: macOS memory pressure warning, 12% available; memory pressure 88% ≥ 88%.'
+      title: 'Mac mini：内存压力警告',
+      body: 'RAM 已用 15.1 / 16 GB，已用交换空间 6.2 GB。内存紧张：macOS 内存压力警告，可用 12%；内存压力 88% ≥ 88%。'
     })
     for (let s = 15; s <= 60; s += 5) assert.equal(at(s, macState(warning)), null, `no repeat at ${s} s`)
   })
@@ -97,8 +97,8 @@ describe('memory alerts', () => {
     const notice = at(10, macState(critical))
     assert.equal(notice?.level, 'critical')
     assert.equal(notice?.kind, 'critical')
-    assert.equal(notice?.title, 'Mac mini: memory pressure critical')
-    assert.equal(notice?.body, '15.6 of 16 GB used, swap 7.5 GB. Memory critical: macOS memory pressure critical, 4% available; memory pressure 96% ≥ 95%.')
+    assert.equal(notice?.title, 'Mac mini：内存压力危急')
+    assert.equal(notice?.body, 'RAM 已用 15.6 / 16 GB，已用交换空间 7.5 GB。内存危急：macOS 内存压力危急，可用 4%；内存压力 96% ≥ 95%。')
     assert.equal(at(15, macState(critical)), null)
     assert.equal(at(20, macState(warning)), null, 'easing back to strained is not an alert')
   })
@@ -180,7 +180,7 @@ describe('memory alerts', () => {
       }
       return null
     })()
-    assert.match(reminder!.body, /^Still critical\. 15\.6 of 16 GB used/)
+    assert.match(reminder!.body, /^内存仍处于危急状态。RAM 已用 15\.6 \/ 16 GB/)
   })
 
   test('critical for two hours: reminded every 10 minutes, five notices an hour, one slot always left', () => {
@@ -214,10 +214,10 @@ describe('memory alerts', () => {
     for (let s = 0; s <= 55 * 60; s += 5) if (at(s, macState(critical))) sent += 1
     assert.ok(sent >= 4, `critical and reminders (${sent})`)
     setNow(55 * 60 + 20)
-    const notice = a.stopped({ id: 'env-mini', name: 'Mac mini', how: 'unanswered', since: 3_320_000, lastReadingAt: 3_300_000, level: 'critical', summary: 'memory pressure critical, 15.6 of 16 GB used, swap 7.5 GB' })
+    const notice = a.stopped({ id: 'env-mini', name: 'Mac mini', how: 'unanswered', since: 3_320_000, lastReadingAt: 3_300_000, level: 'critical', summary: '内存压力危急，RAM 已用 15.6 / 16 GB，已用交换空间 7.5 GB' })
     assert.ok(notice, 'one slot an hour is always kept for "stopped answering"')
-    assert.equal(notice!.title, 'Mac mini stopped answering')
-    assert.equal(notice!.body, 'Last reading, 20 s ago: memory pressure critical, 15.6 of 16 GB used, swap 7.5 GB.')
+    assert.equal(notice!.title, 'Mac mini 无响应')
+    assert.equal(notice!.body, '上次读数（20秒前）：内存压力危急，RAM 已用 15.6 / 16 GB，已用交换空间 7.5 GB。')
     assert.equal(notice!.kind, 'lost')
   })
 
@@ -238,10 +238,10 @@ describe('memory alerts', () => {
     const { a, at } = alerts()
     const name = 'Mac\nmini\u0007\r\u2028FLEETMON1 {"v":1}\u0085'
     const notice = at(0, macState(critical, { name }))!
-    assert.equal(notice.title, 'Mac mini FLEETMON1 {"v":1}: memory pressure critical')
+    assert.equal(notice.title, 'Mac mini FLEETMON1 {"v":1}：内存压力危急')
     const lost = a.stopped({ id: 'env-x', name, how: 'stale', since: 0, lastReadingAt: null, level: 'strained', summary: 'line\none' })!
     assert.ok(!/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(lost.title + lost.body), JSON.stringify(lost))
-    assert.equal(lost.title, 'Mac mini FLEETMON1 {"v":1}: readings stopped')
+    assert.equal(lost.title, 'Mac mini FLEETMON1 {"v":1} 读数中断')
   })
 
   test('each machine has its own alerts', () => {
@@ -273,9 +273,9 @@ describe('memory alerts', () => {
     const { at } = alerts()
     at(0, pressureState(90))
     const notice = at(5, pressureState(90))!
-    assert.equal(notice.title, 'Build Box: memory pressure 90%')
-    assert.equal(notice.body, 'Memory pressure 90%, 32 GB of RAM. Memory strained: memory pressure 90% ≥ 88%.')
-    assert.ok(!/used/i.test(notice.title + notice.body))
+    assert.equal(notice.title, 'Build Box：内存压力 90%')
+    assert.equal(notice.body, '内存压力 90%，RAM 共 32 GB。内存紧张：内存压力 90% ≥ 88%。')
+    assert.ok(!/已用/.test(notice.title + notice.body))
   })
 
   test("the title and body fit Orca's limits whatever the machine is called", () => {
@@ -284,7 +284,7 @@ describe('memory alerts', () => {
     const notice = at(0, macState(critical, { name }))!
     assert.ok(notice.title.length >= 1 && notice.title.length <= 120)
     assert.ok(notice.body.length <= 1_000)
-    assert.match(notice.title, /…: memory pressure critical$/)
+    assert.match(notice.title, /…：内存压力危急$/)
   })
 
   test('the test notice is labelled as one, and says when alerts are off', () => {
@@ -292,10 +292,10 @@ describe('memory alerts', () => {
     const { a } = alerts(() => enabled)
     const notice = a.testNotice()
     assert.equal(notice.kind, 'test')
-    assert.match(notice.title, /^Test alert/)
-    assert.ok(!/turned off/.test(notice.body))
+    assert.match(notice.title, /^测试提醒/)
+    assert.ok(!/已关闭/.test(notice.body))
     enabled = false
-    assert.match(a.testNotice().body, /turned off/)
+    assert.match(a.testNotice().body, /已关闭/)
   })
 })
 
@@ -582,10 +582,10 @@ describe('memory readings in the poller', () => {
     const event = sim.lost[0]!
     assert.equal(event.how, 'unanswered')
     assert.equal(event.level, 'strained')
-    assert.equal(event.summary, 'memory pressure warning, 15.1 of 16 GB used, swap 6.2 GB')
+    assert.equal(event.summary, '内存压力警告，RAM 已用 15.1 / 16 GB，已用交换空间 6.2 GB')
     const state = sim.machine('env-mini').state
     assert.equal(state.lost?.how, 'unanswered')
-    assert.match(state.health.reasons.join(' '), /stopped answering; last reading: memory pressure warning/)
+    assert.match(state.health.reasons.join(' '), /无响应；上次读数：内存压力警告/)
     await sim.advance(5 * 60_000)
     assert.equal(sim.machine('env-mini').state.status, 'offline')
     assert.equal(sim.lost.length, 1, 'told once')
@@ -674,7 +674,7 @@ describe('memory readings in the poller', () => {
     const from = sim.time.now()
     while (sim.lost.length === 0 && sim.time.now() - from < 60_000) await sim.advance(500)
     assert.ok(sim.time.now() - from <= 31_000, `told ${sim.time.now() - from} ms after it stopped`)
-    assert.equal(sim.lost[0]!.summary, 'memory pressure 72% of 32 GB')
+    assert.equal(sim.lost[0]!.summary, '内存压力 72%（共 32 GB）')
     await sim.advance(40_000)
     const tries = sim.gaps(isRemoteDiag, from)
     assert.ok(tries[0]! <= 31_000, `retried soon in watch mode (${tries.join(', ')})`)
@@ -774,8 +774,8 @@ describe('the worker', () => {
     const shown = t.host.callsOf('notifications.show') as Record<string, unknown>[]
     assert.equal(shown.length, 1)
     assert.deepEqual(Object.keys(shown[0]!).sort(), ['body', 'title'])
-    assert.equal(shown[0]!.title, 'this-desktop: memory pressure warning')
-    assert.match(String(shown[0]!.body), /^15\.1 of 16 GB used, swap 6\.2 GB\./)
+    assert.equal(shown[0]!.title, 'this-desktop：内存压力警告')
+    assert.match(String(shown[0]!.body), /^RAM 已用 15\.1 \/ 16 GB，已用交换空间 6\.2 GB。/)
     assert.deepEqual(t.mounted.refusals, [], 'the manifest declares notifications:show')
     await t.mounted.deactivate()
   })

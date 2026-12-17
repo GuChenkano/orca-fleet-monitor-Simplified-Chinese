@@ -246,7 +246,7 @@ export function createFleetBinding(orca, options = {}) {
         }
       })
       .catch((err) => {
-        error = (err && (err.code || err.message)) || 'request failed'
+        error = (err && (err.code || err.message)) || '请求失败'
       })
       .finally(() => {
         fetching = null
@@ -307,8 +307,8 @@ export function createFleetBinding(orca, options = {}) {
     if (disposed) return Promise.resolve({ state: 'error', error: 'disposed', machineId: id })
     return plugin
       .request('fleet.processes', { id }, { timeoutMs: REQUEST_TIMEOUT_MS })
-      .then((answer) => (answer && typeof answer === 'object' ? answer : { state: 'error', error: 'bad answer', machineId: id }))
-      .catch((err) => ({ state: 'error', error: (err && (err.code || err.message)) || 'request failed', machineId: id }))
+      .then((answer) => (answer && typeof answer === 'object' ? answer : { state: 'error', error: '响应异常', machineId: id }))
+      .catch((err) => ({ state: 'error', error: (err && (err.code || err.message)) || '请求失败', machineId: id }))
   }
 
   /**
@@ -474,11 +474,11 @@ export const TOP_WORKSPACES = 5
 /** What `orca plugin install` takes to install Fleet Monitor from Orca's community catalog (its catalog id). */
 export const INSTALL_SOURCE = 'mswdev.fleet-monitor'
 export const LEVEL_LABELS = Object.freeze({
-  ok: 'OK',
-  busy: 'Busy',
-  strained: 'Strained',
-  critical: 'Critical',
-  unknown: 'Waiting'
+  ok: '正常',
+  busy: '繁忙',
+  strained: '紧张',
+  critical: '危急',
+  unknown: '等待中'
 })
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value)
@@ -697,13 +697,13 @@ const BIDI_CONTROLS = /[؜‎‏‪-‮⁦-⁩]/g
 const plainText = (value) => String(value).replace(BIDI_CONTROLS, '�')
 
 function localTag(platform) {
-  if (platform === 'darwin') return 'This Mac'
-  if (platform === 'win32') return 'This PC'
-  return 'This machine'
+  if (platform === 'darwin') return '这台 Mac'
+  if (platform === 'win32') return '这台 PC'
+  return '本机'
 }
 
 const GROUP_ORDER = { performance: 0, efficiency: 1 }
-const GROUP_LABEL = { performance: 'P-cores', efficiency: 'E-cores' }
+const GROUP_LABEL = { performance: '性能核', efficiency: '能效核' }
 const GROUP_SHORT = { performance: 'P', efficiency: 'E' }
 
 function validGroups(groups, cores) {
@@ -730,7 +730,7 @@ function coreGroupsOf(cpu, thresholds) {
   return list.map((g) => {
     const values = perCore.slice(g.start, g.start + g.count).map((v) => Math.min(100, Math.max(0, v)))
     return {
-      label: g.kind ? GROUP_LABEL[g.kind] : 'Cores',
+      label: g.kind ? GROUP_LABEL[g.kind] : '核心',
       short: g.kind ? GROUP_SHORT[g.kind] : null,
       values,
       tones: values.map((v) => levelFor(v, thresholds.cpu))
@@ -796,7 +796,7 @@ function memoryKindOf(memory) {
   return 'orca'
 }
 
-const LOST_LABELS = Object.freeze({ unanswered: 'Stopped answering', stale: 'Readings stopped' })
+const LOST_LABELS = Object.freeze({ unanswered: '无响应', stale: '读数中断' })
 
 /** A machine that stopped answering (or whose readings stopped) while its memory was elevated:
  *  what to say, its last reading, and the level it is drawn at (never below strained). */
@@ -1076,7 +1076,7 @@ function toMachine(m, thresholds, now, context) {
     status,
     online,
     tier: basic ? 'basic' : 'full',
-    tag: local ? localTag(platform) : basic ? 'Basic' : '',
+    tag: local ? localTag(platform) : basic ? '基础' : '',
     health,
     healthLabel: !online && lost ? lost.label : (own(LEVEL_LABELS, health) ?? LEVEL_LABELS.unknown),
     reasons: (online || lost) && Array.isArray(m.health?.reasons) ? m.health.reasons.filter((r) => typeof r === 'string' && r !== 'offline').map(plainText).slice(0, 4) : [],
@@ -1105,7 +1105,7 @@ function toMachine(m, thresholds, now, context) {
     mem: {
       kind: memKind,
       /** What the figure is called: never "used" for Orca's pressure reading of a Mac. */
-      label: memKind === 'pressure' ? 'Memory pressure' : 'Memory',
+      label: memKind === 'pressure' ? '内存压力' : '内存',
       // Orca's free memory on a Mac is neither RAM in use nor pressure: no figure is shown.
       pct: memKind === 'unavailable' ? null : memPct,
       reliable: memReliable && memKind !== 'unavailable',
@@ -1284,7 +1284,7 @@ export function toProcessList(answer, options = {}, now = Date.now()) {
     ...base,
     state,
     reason: state === 'unavailable' && PROCESS_REASONS.includes(answer.reason) ? answer.reason : null,
-    error: state === 'error' ? plainText(String(answer.error ?? 'bad answer')).slice(0, 200) : null,
+    error: state === 'error' ? plainText(String(answer.error ?? '响应异常')).slice(0, 200) : null,
     scope: answer.scope === 'top' ? 'top' : answer.scope === 'full' ? 'full' : null,
     /** A paired Mac's own top list (about 40 by memory and 20 by CPU), not every process. */
     topList: answer.scope === 'top',
