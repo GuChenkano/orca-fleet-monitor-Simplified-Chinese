@@ -1,12 +1,23 @@
 # Changelog
 
-Each release's notes. Releases before 1.4.0 have theirs on the [releases page](https://github.com/mswdev/orca-fleet-monitor/releases).
+简中版从上游 1.5.1 分出，独立编号。[简中版发布页](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases) · [上游发布页](https://github.com/mswdev/orca-fleet-monitor/releases)
+
+## [1.5.3](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/tag/v1.5.3) · 2026-12-17
+
+- 在「设备 → 概览」的内存卡下方新增 **Agent Speed**。表盘、生成状态、工具数和今日统计只显示所选设备的读数。
+- 可切换 1、2、5 分钟曲线，用鼠标悬停或方向键查看每秒读数。点击「完整面板」查看来源、Agent 列表和历史，独立面板保留自己的主机选择。
+- 远端未分享、读数过期或采集关闭时显示对应提示。离开概览即停止卡片刷新，不改变后台采集设置。
+- 本次公开发布包含 1.5.2 的全部简中功能。相对 1.5.2 未增加权限，采集、WSL、分享和接收仍默认关闭。安装、隐私与退回方式见 [README](README.md)。
 
 ## 1.5.2 · 简中本地版
 
 - 增加独立的 Agent 速度面板，显示生成速度、来源、Agent、每日用量、费用估算和默认网卡流量。
 - 新增 23 个来源的分批日志回算、日汇总持久化及可选的 WSL 与配对设备统计。采集、WSL、分享和接收默认关闭。
 - 原有 Fleet 设备面板、设置、内存提醒和读数发布保持独立。安装、隐私与回退方式见中文 README。
+
+## 1.5.1 · 简中基线
+
+- 汉化设备面板、图表、进程筛选、内存提醒、设置及命令。下方为上游原始版本记录。
 
 ## 1.5.1
 

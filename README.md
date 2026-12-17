@@ -1,4 +1,15 @@
-## Fleet Monitor 简中版 1.5.3 · Agent 速度
+# Fleet Monitor 简中版 · Agent Speed
+
+**[下载 1.5.3 安装包](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/download/v1.5.3/Fleet-Monitor-v1.5.3-zh-CN-Agent-Speed.zip)** · [发布说明](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/tag/v1.5.3) · [安装与退回](#安装与退回) · [跨机与隐私](#跨机与隐私) · [更新日志](CHANGELOG.md)
+
+在 Orca 侧栏同时查看设备负载和 Agent 生成速度。这是基于 [Fleet Monitor 1.5.1](https://github.com/mswdev/orca-fleet-monitor/tree/v1.5.1) 的非官方简中分支，集成了 [Agent Speed](https://github.com/zoefix/agent-speed) 的用量统计和仪表盘。简中版独立发布，无需另装 Agent Speed。
+
+<p align="center">
+  <img src="media/readme/agent-speed-card.png" width="442" alt="浅色设备概览中的 Agent Speed 卡片，显示仪表盘、实时曲线和今日用量">
+  <img src="media/readme/agent-speed-card-dark.png" width="320" alt="深色窄侧栏中的 Agent Speed 卡片">
+</p>
+
+<p align="center"><sub>示例数据 · 浅色与深色侧栏 · <a href="media/readme/agent-speed-overview.png">查看完整设备概览</a></sub></p>
 
 在 **Fleet Monitor → 选择设备 → 概览** 的内存卡下方查看 **Agent Speed**。卡片每秒刷新当前设备的速度、生成和工具状态、最近 1 / 2 / 5 分钟的曲线及今日摘要。点「完整面板」打开独立的「Agent 速度」侧栏，可切换主机、查看各个 Agent、来源和历史。独立面板有自己的主机选择，默认汇总全部主机。
 
@@ -6,10 +17,27 @@
 
 ### 安装与退回
 
-1. 需要 Orca 1.4.248 或更高版本。先记录原插件设置并保留原安装包。更新本地简中版时，先停用旧版并备份下文的历史目录。如同时使用上游英文版 `mswdev.fleet-monitor`，先停用其中一份，避免重复采集和提醒。
-2. 将本地交付的 ZIP 解压到新目录。进入直接含 `orca-plugin.json` 的目录，运行 `orca plugin inspect .`，核对 `local.fleet-monitor`、版本 1.5.3 和权限。运行时直接使用包内的 TypeScript、HTML、CSS 和 ES 模块，无需 npm。
-3. 需要安装时，在该目录的 PowerShell 中运行 `orca plugin install "$($PWD.Path)" --environment local`。审阅 Orca 显示的指纹和权限，仅在信任代码时按提示自行确认。自有设置和桌面通知仍是仅有的声明权限。插件以 `trusted-worker` 运行，Node.js 进程拥有当前用户的本机访问权限。
-4. 退回时先关闭采集、停用简中版，再从备份目录重新安装之前的本地版本并核对设置，或重新启用原来的英文版。请勿在运行中覆盖历史文件。英文版与本地版设置分开。下方英文文档的安装命令指向上游英文版。
+需要 **Orca 1.4.248 或更高版本**，无需 npm。以下方式二选一。升级前记录设置，保留旧安装包，停用旧版并备份[历史目录](#跨机与隐私)。已用本地版的用户建议继续用 ZIP。切换安装来源可能产生独立的插件身份和设置，请勿同时启用多个版本。
+
+> [!WARNING]
+> 插件以 `trusted-worker` 运行，拥有当前用户的本机访问权限，可以读写文件、联网、运行程序，还能管理插件自身设置和发送通知。请核对来源、版本和权限，仅在信任代码时按 Orca 提示确认。
+
+**用发布包安装**：从 [Release](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/tag/v1.5.3) 下载 `Fleet-Monitor-v1.5.3-zh-CN-Agent-Speed.zip`，核对页面上的 SHA-256 后解压到新目录。进入直接含 `orca-plugin.json` 的目录，检查插件为 `local.fleet-monitor`、版本为 `1.5.3`，再安装。
+
+```sh
+orca plugin inspect .
+orca plugin install . --environment local
+```
+
+**从 GitHub 安装**：使用本仓库的版本标签，发布者为 `GuChenkano`。配对设备也需要安装支持 Agent 速度的版本，才能分享该设备的用量。
+
+```sh
+orca plugin install GuChenkano/orca-fleet-monitor-Simplified-Chinese@v1.5.3 --environment local
+```
+
+**注意**：插件内的加星链接、清单中的仓库地址和远端安装提示仍指向上游 `mswdev/orca-fleet-monitor`。在其他设备上安装简中版时，请在对应主机使用上面的简中版命令。
+
+**退回旧版**：先关闭采集、停用当前版本，再从保留的目录重新安装旧版并核对设置，或重新启用原来的英文版。请勿在插件运行中覆盖历史文件。
 
 ### 从哪里开始
 
@@ -83,9 +111,12 @@
 
 固定简中基线为 `62d3a395`。速度功能参考 [zoefix/agent-speed 的固定版本](https://github.com/zoefix/agent-speed/tree/19dc20fa3dcc8b7b7e81425e0c91c3bea6d0fa08)，移植指标、日志适配、计价和表盘素材，原作者 zoefix，MIT 许可见 [第三方声明](THIRD_PARTY_NOTICES)。Fleet Monitor 原许可见 [LICENSE](LICENSE)。
 
-源码目录中可运行 `orca plugin test . --json`。`tools/speed-sources-fixtures.mjs` 对照公开样例的 23 个来源、276 个响应，`tools/speed-engine-check.mjs` 核对实时、历史、评分、价格及额度算例。`tools/speed-sources-cli.mjs` 读取单独提供的脱敏验收目录，可选传入解压后的插件目录。另已核对 Windows Codex 0.169.0 和 Claude Code 2.1.326 在本地模拟响应下生成的脱敏记录。配对和 WSL 通过合成环境测试，未连接真实远端、调用付费模型或执行用户安装。以上范围不代表所有客户端版本、线上账号和操作系统均已实机验证。
+源码目录中可运行 `orca plugin test . --json`。1.5.3 发布前通过 951 项测试。`tools/speed-sources-fixtures.mjs` 对照公开样例的 23 个来源、276 个响应，`tools/speed-engine-check.mjs` 核对实时、历史、评分、价格及额度算例。`tools/speed-sources-cli.mjs` 读取单独提供的脱敏验收目录，可选传入解压后的插件目录。另已核对 Windows Codex 0.169.0 和 Claude Code 2.1.326 在本地模拟响应下生成的脱敏记录。配对和 WSL 使用模拟环境验证，未对所有客户端版本、线上账号和操作系统做实机测试。
 
 ---
+
+<details>
+<summary>上游 Fleet Monitor 英文文档（安装命令、版本徽章和示例均指向英文原版）</summary>
 
 <div align="center">
 
@@ -501,3 +532,5 @@ Orca hands panel frames the user's theme as `--orca-*` variables and a `light` o
 ## Licence
 
 [MIT](LICENSE)
+
+</details>
