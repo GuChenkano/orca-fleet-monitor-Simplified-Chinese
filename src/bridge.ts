@@ -14,6 +14,7 @@
 // cap: first by thinning history, then by dropping it, then by leaving out each machine's bulky
 // detail, and last by leaving out machines (counted in `omitted`).
 import { clipText, plainJson } from './bounds.ts'
+import { t } from '../panel/i18n.mjs'
 import { DEFAULT_HEALTH } from './health.ts'
 import { coreColumns, downsample, toColumns, HISTORY_WINDOW_MS } from './history.ts'
 import type {
@@ -53,7 +54,7 @@ function stubMachine(state: Pick<MachineState, 'id' | 'name' | 'kind'>): Machine
     online: false,
     lastSeenAt: null,
     latencyMs: null,
-    error: '无法将此设备的读数发送到面板',
+    error: t('cli.notSent'),
     host: { hostname: null, platform: null, arch: null, cpuModel: null, cores: null, uptimeSec: null },
     cpu: { percent: null, source: null, perCore: null, groups: null },
     memory: null,

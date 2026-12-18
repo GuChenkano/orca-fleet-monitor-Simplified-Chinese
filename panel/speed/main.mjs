@@ -1,8 +1,22 @@
+import { t } from '../i18n.mjs'
 import { h, morphChildren } from '../dom.mjs'
 import { drawNetwork } from './charts.mjs'
 import { createLiveReadout } from './live.mjs'
 import { compact, cost, rateText, sourceInfo, time } from './metrics.mjs'
 import { agentRows, costRows, historyRows, hostOptions, sourceRows } from './rows.mjs'
+import { followLanguage } from '../language.mjs'
+
+/** 按原生语言设置更新静态面板文案和辅助属性。 */
+function translateStatic() {
+  for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n)
+  for (const attribute of ['title', 'aria-label']) {
+    for (const node of document.querySelectorAll(`[data-i18n-${attribute}]`)) {
+      node.setAttribute(attribute, t(node.getAttribute(`data-i18n-${attribute}`)))
+    }
+  }
+}
+followLanguage(window.orca, translateStatic)
+translateStatic()
 
 const byId = id => document.getElementById(id)
 const plugin = window.orca?.plugin
@@ -28,10 +42,10 @@ function renderAgents() {
   panel.classList.toggle('no-score', !settings.showScore)
   panel.classList.toggle('no-effort', !agents.some(agent => agent.effort))
   const list = byId('agent-list')
-  morphChildren(list, agents.length ? agentRows(frame, expanded) : [h('p', { class: 'empty' }, '目前没有活跃的 Agent')])
+  morphChildren(list, agents.length ? agentRows(frame, expanded) : [h('p', { class: 'empty' }, t('speed.noAgents'))])
   const button = byId('expand')
   button.hidden = agents.length <= 6
-  button.textContent = expanded ? '收起' : `再显示 ${agents.length - 6} 个 Agent`
+  button.textContent = expanded ? t('speed.collapse') : t('speed.showMore', { v0: agents.length - 6 })
   button.setAttribute('aria-expanded', String(expanded))
 }
 
@@ -39,7 +53,7 @@ function render(view) {
   const { enabled, settings, today, sources } = view
   byId('consent').hidden = enabled
   byId('dashboard').hidden = !enabled
-  const status = view.loading && enabled ? ['正在读取用量记录…', ...view.warnings] : view.warnings
+  const status = view.loading && enabled ? [t('speed.readingUsage'), ...view.warnings] : view.warnings
   notice.textContent = status.join(' · ')
   notice.hidden = !status.length
   if (!enabled) {
@@ -86,10 +100,10 @@ async function refresh() {
   busy = true
   const requested = host
   try {
-    const view = await plugin.request('speed.snapshot', { host: requested })
+    const view = await plugin.request('speed.snapshot', { host: requested, locale: window.orca.locale })
     if (host === requested) render(view)
   } catch {
-    notice.textContent = frame ? '刷新失败，显示上次读数。正在重试…' : '暂时无法读取采集状态，正在重试…'
+    notice.textContent = frame ? t('speed.refreshFailed') : t('speed.retryStatus')
     notice.hidden = false
   } finally {
     busy = false
@@ -104,9 +118,9 @@ byId('enable').addEventListener('click', async () => {
   try {
     const result = await plugin.request('speed.enable', {})
     if (result.enabled) refresh()
-    else message.textContent = '未能开启采集，请查看插件设置。'
+    else message.textContent = t('speed.enableFailed')
   } catch {
-    message.textContent = '开启失败，请重试。'
+    message.textContent = t('speed.enableRetry')
   } finally {
     byId('enable').disabled = false
   }
@@ -128,10 +142,10 @@ byId('cost').addEventListener('click', () => {
 })
 
 async function history(source) {
-  const scope = source ? sourceInfo(source).name : '全部来源'
-  byId('scope').textContent = `${scope} · ${picker.hidden ? '本机' : picker.title}`
+  const scope = source ? sourceInfo(source).name : t('speed.allSources')
+  byId('scope').textContent = `${scope} · ${picker.hidden ? t('speed.local') : picker.title}`
   const records = byId('records')
-  const loading = h('p', { class: 'empty' }, '正在读取历史…')
+  const loading = h('p', { class: 'empty' }, t('speed.readingHistory'))
   records.replaceChildren(loading)
   days.showModal()
   days.scrollTop = 0
@@ -141,7 +155,7 @@ async function history(source) {
     const { days: rows } = await plugin.request('speed.history', query)
     if (days.open && loading.isConnected) records.replaceChildren(...historyRows(rows, source, frame.settings.showCost))
   } catch {
-    loading.textContent = '无法读取历史，请返回后重试。'
+    loading.textContent = t('speed.historyFailed')
   }
 }
 
@@ -156,5 +170,5 @@ if (plugin) {
   document.addEventListener('visibilitychange', refresh)
   refresh()
 } else {
-  notice.textContent = '请在 Orca 中打开 Agent 速度。'
+  notice.textContent = t('speed.outsideOrca')
 }

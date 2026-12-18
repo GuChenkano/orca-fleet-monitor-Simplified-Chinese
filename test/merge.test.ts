@@ -124,7 +124,7 @@ describe('remote machine', () => {
     assert.equal(m.health.level, 'critical')
     // The fixture is a Mac (availableMemorySource memory-pressure): Orca's figure is memory
     // pressure there, and 1.1 says so.
-    assert.deepEqual(m.health.reasons, ['内存压力 96% ≥ 95%'])
+    assert.deepEqual(m.health.reasons, ['memory pressure 96% ≥ 95%'])
   })
 
   test('a machine that reports no load average (Windows) has no estimate rather than 0%', () => {
@@ -205,7 +205,7 @@ describe('memory from a Mac’s own reading (1.1)', () => {
     assert.equal(m.memory?.pressurePercent, 88)
     assert.deepEqual(m.memory?.mac, reading)
     assert.equal(m.health.memory, 'strained')
-    assert.deepEqual(m.health.reasons, ['macOS 内存压力警告，可用 12%', '内存压力 88% ≥ 88%'])
+    assert.deepEqual(m.health.reasons, ['macOS memory pressure warning, 12% available', 'memory pressure 88% ≥ 88%'])
   })
 
   test('a remote Mac: a fresh beacon’s reading wins over diagnostics; a stale one never does', () => {
@@ -291,13 +291,13 @@ describe('1.1 fixes', () => {
   })
 
   test('a lost machine says so in its health: after "offline" when offline, first and at its level when Orca still answers', () => {
-    const lost = { how: 'unanswered' as const, since: 1_000, lastReadingAt: 900, level: 'critical' as const, summary: '内存压力危急，RAM 已用 15.8 / 16 GB' }
+    const lost = { how: 'unanswered' as const, since: 1_000, lastReadingAt: 900, level: 'critical' as const, summary: 'memory pressure critical, 15.8 of 16 GB used' }
     const off = mergeMachine(base({ status: 'offline', diag, lost }))
-    assert.deepEqual(off.health.reasons, ['offline', '无响应；上次读数：内存压力危急，RAM 已用 15.8 / 16 GB'])
+    assert.deepEqual(off.health.reasons, ['offline', 'stopped answering; last reading: memory pressure critical, 15.8 of 16 GB used'])
     assert.equal(off.lost?.level, 'critical')
     const on = mergeMachine(base({ diag, lost: { ...lost, how: 'stale', level: 'ok' } }))
     assert.equal(on.health.level, 'strained', 'never below strained')
-    assert.equal(on.health.reasons[0], '读数中断；上次读数：内存压力危急，RAM 已用 15.8 / 16 GB')
+    assert.equal(on.health.reasons[0], 'readings stopped; last reading: memory pressure critical, 15.8 of 16 GB used')
     assert.equal(mergeMachine(base({ kind: 'local', diag, lost })).lost, undefined, 'never this computer')
   })
 })

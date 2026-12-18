@@ -297,7 +297,7 @@ describe('dragging a card', () => {
     assert.equal(card.style.getPropertyValue('transform'), '', 'back in its place')
     assert.equal(v.root.hasAttribute('data-reordering'), false)
     assert.equal(v.root.captured, null)
-    assert.equal(v.root.querySelector('[data-key="order-status"]')!.textContent, 'This desk，第 3 台，共 4 台')
+    assert.equal(v.root.querySelector('[data-key="order-status"]')!.textContent, 'This desk, place 3 of 4')
 
     // The next press opens it as before.
     pointer(card, 'pointerdown', { x: 150, y: 270 })
@@ -465,7 +465,7 @@ describe('moving a card from the keyboard', () => {
     assert.equal(down.prevented, true)
     assert.deepEqual(ids(v.root), ['local', 'env-b', 'env-a', 'env-c'])
     assert.deepEqual(v.store.saves, [['local', 'env-b', 'env-a', 'env-c']])
-    assert.equal(v.root.querySelector('[data-key="order-status"]')!.textContent, 'Alpha，第 3 台，共 4 台')
+    assert.equal(v.root.querySelector('[data-key="order-status"]')!.textContent, 'Alpha, place 3 of 4')
     assert.equal(dom.document.activeElement, cardOf(v.root, 'env-a'))
     key(card, 'ArrowRight', { altKey: true })
     assert.deepEqual(ids(v.root), ['local', 'env-b', 'env-c', 'env-a'])
@@ -670,6 +670,6 @@ describe('fixes from the review of the first version', () => {
     drag(v.root, 'local', { x: 150, y: 290 }, { release: false })
     v.push(viewOf(FLEET.filter((m) => m.id !== 'env-c'), { seq: 2 }))
     pointer(v.root, 'pointerup', { x: 150, y: 290 })
-    assert.equal(v.root.querySelector('[data-key="order-status"]')!.textContent, 'This desk，第 3 台，共 3 台')
+    assert.equal(v.root.querySelector('[data-key="order-status"]')!.textContent, 'This desk, place 3 of 3')
   })
 })

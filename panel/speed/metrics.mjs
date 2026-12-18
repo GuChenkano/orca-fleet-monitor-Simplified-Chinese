@@ -1,5 +1,6 @@
-// Visual scales, source palette and display units adapted from zoefix/agent-speed
-// (MIT, Copyright (c) 2026 zoefix), spec/DESIGN §1, METRICS §7/8/10 and QUOTAS §2.
+import { language, t } from '../i18n.mjs'
+import { compact } from './rate.mjs'
+export { compact, rateText, traffic } from './rate.mjs'
 const sources = new Map([
   ['codex', 'Codex', '#34d399'],
   ['claudeCode', 'Claude Code', '#ff8a65'],
@@ -42,11 +43,11 @@ export function heatColor(heat) {
 }
 
 export const titles = [
-  ['idle', '待机', 0], ['walk', '步行', 0], ['bicycle', '自行车', .02], ['ebike', '电动车', .03],
-  ['motorcycle', '摩托车', .04], ['car', '汽车', .06], ['sportsCar', '跑车', .08],
-  ['bulletTrain', '高铁', .12], ['raceCar', '赛车', .17], ['maglev', '磁悬浮列车', .24],
-  ['jetliner', '喷气客机', .34], ['fighterJet', '战斗机', .5], ['hypersonic', '高超音速飞机', .7],
-  ['rocket', '火箭', 1]
+  ['idle', 'speed.vehicle.idle', 0], ['walk', 'speed.vehicle.walk', 0], ['bicycle', 'speed.vehicle.bicycle', .02], ['ebike', 'speed.vehicle.ebike', .03],
+  ['motorcycle', 'speed.vehicle.motorcycle', .04], ['car', 'speed.vehicle.car', .06], ['sportsCar', 'speed.vehicle.sportsCar', .08],
+  ['bulletTrain', 'speed.vehicle.bulletTrain', .12], ['raceCar', 'speed.vehicle.raceCar', .17], ['maglev', 'speed.vehicle.maglev', .24],
+  ['jetliner', 'speed.vehicle.jetliner', .34], ['fighterJet', 'speed.vehicle.fighterJet', .5], ['hypersonic', 'speed.vehicle.hypersonic', .7],
+  ['rocket', 'speed.vehicle.rocket', 1]
 ]
 
 // The first sample paints immediately. A promotion or demotion must last 0.8 s;
@@ -62,37 +63,26 @@ export function nextTitle(previous, rate, redline, now) {
   return now - previous.since >= (index === 0 ? 3000 : 800) ? { index } : previous
 }
 
-const scaled = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 3, maximumSignificantDigits: 3, useGrouping: false })
 const amount = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const small = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
 const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
-const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-const secondClock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
-const weekday = new Intl.DateTimeFormat('zh-CN', { weekday: 'short' })
-
-export const time = (ms, seconds = false) => (seconds ? secondClock : clock).format(ms)
-
-function scale(value) {
-  return value >= 999_500_000 ? 3 : value >= 999_500 ? 2 : value >= 999.5 ? 1 : 0
+let dates
+/** 格式化器只在语言切换时重建，避免每秒为每条用量记录重复创建。 */
+export function dateFormats() {
+  const locale = language()
+  if (dates?.locale !== locale) {
+    const hm = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+    dates = { locale,
+      clock: new Intl.DateTimeFormat(locale, hm),
+      secondClock: new Intl.DateTimeFormat(locale, { ...hm, second: '2-digit' }),
+      weekday: new Intl.DateTimeFormat(locale, { weekday: 'short' }),
+      dateTime: new Intl.DateTimeFormat(locale, { ...hm, month: 'numeric', day: 'numeric' })
+    }
+  }
+  return dates
 }
 
-export function compact(value) {
-  const i = scale(value)
-  return i ? scaled.format(value / 1000 ** i) + ['', 'k', 'M', 'B'][i] : String(Math.round(value))
-}
-
-export function rateText(rate, unit = true) {
-  if (rate == null) return '–'
-  const number = rate > 0 && rate < 9.95 ? rate.toFixed(1) : compact(rate)
-  return unit ? `${number} tok/s` : number
-}
-
-export function traffic(value) {
-  if (value == null) return '–'
-  const i = scale(value)
-  const number = i ? scaled.format(value / 1000 ** i) : Math.round(value)
-  return `${number} ${['B', 'KB', 'MB', 'GB'][i]}/s`
-}
+export const time = (ms, seconds = false) => dateFormats()[seconds ? 'secondClock' : 'clock'].format(ms)
 
 export function dollars(value, quota = false) {
   if (value >= 1_000_000) return compact(value)
@@ -116,10 +106,10 @@ export function quotaLine(q, now, showCost) {
   if (resetsAt != null && !reset) {
     const left = (resetsAt - now) / 60_000
     pace = Math.max(0, 1 - left / minutes) * 100
-    next = left < 60 ? `${Math.max(1, Math.floor(left))}m` : left < 1440 ? `${Math.floor(left / 60)}h` : weekday.format(resetsAt)
+    next = left < 60 ? `${Math.max(1, Math.floor(left))}m` : left < 1440 ? `${Math.floor(left / 60)}h` : dateFormats().weekday.format(resetsAt)
   }
   const age = Math.floor((now - observedAt) / 3_600_000)
-  const stale = age >= 24 ? `${Math.floor(age / 24)} 天前` : age > 0 ? `${age} 小时前` : ''
+  const stale = age >= 24 ? t('speed.daysAgo', { v0: Math.floor(age / 24) }) : age > 0 ? t('speed.hoursAgo', { v0: age }) : ''
   return { label, percent, used, cap, next, pace, stale }
 }
 

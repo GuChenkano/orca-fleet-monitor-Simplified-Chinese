@@ -76,12 +76,12 @@ function frameStorage() {
 
 /** The kept order: `load()` is null when nothing was kept. A frame whose storage refuses keeps it
  *  in memory instead, for as long as the panel is open. */
-export function createOrderStore(storage = frameStorage()) {
+export function createOrderStore(storage = frameStorage(), key = ORDER_KEY) {
   let memory = null
   return {
     load() {
       try {
-        const raw = storage?.getItem(ORDER_KEY)
+        const raw = storage?.getItem(key)
         if (typeof raw === 'string') return cleanIds(JSON.parse(raw))
       } catch {
         // Unreadable or refused: what this panel kept, if anything.
@@ -91,7 +91,7 @@ export function createOrderStore(storage = frameStorage()) {
     save(ids) {
       memory = cleanIds(ids)
       try {
-        storage?.setItem(ORDER_KEY, JSON.stringify(memory))
+        storage?.setItem(key, JSON.stringify(memory))
       } catch {
         // Refused (no storage here, or full): kept in memory.
       }
@@ -101,7 +101,7 @@ export function createOrderStore(storage = frameStorage()) {
       const target = globalThis.window
       if (!storage || typeof target?.addEventListener !== 'function') return () => {}
       const handler = (event) => {
-        if (event.key === ORDER_KEY || event.key === null) listener()
+        if (event.key === key || event.key === null) listener()
       }
       target.addEventListener('storage', handler)
       return () => target.removeEventListener?.('storage', handler)

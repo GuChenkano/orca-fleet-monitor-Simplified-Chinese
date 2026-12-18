@@ -1,8 +1,8 @@
 # Fleet Monitor 简中版 · Agent Speed
 
-**[下载 1.5.3 安装包](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/download/v1.5.3/Fleet-Monitor-v1.5.3-zh-CN-Agent-Speed.zip)** · [发布说明](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/tag/v1.5.3) · [安装与退回](#安装与退回) · [跨机与隐私](#跨机与隐私) · [更新日志](CHANGELOG.md)
+**[下载 1.6.2 安装包](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/download/v1.6.2/Fleet-Monitor-v1.6.2-zh-CN-Agent-Speed.zip)** · [发布说明与校验值](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/tag/v1.6.2) · [安装与退回](#安装与退回) · [跨机与隐私](#跨机与隐私) · [更新日志](CHANGELOG.md)
 
-在 Orca 侧栏同时查看设备负载和 Agent 生成速度。这是基于 [Fleet Monitor 1.5.1](https://github.com/mswdev/orca-fleet-monitor/tree/v1.5.1) 的非官方简中分支，集成了 [Agent Speed](https://github.com/zoefix/agent-speed) 的用量统计和仪表盘。简中版独立发布，无需另装 Agent Speed。
+在 Orca 侧栏同时查看设备负载和 Agent 生成速度。这是 [Fleet Monitor](https://github.com/mswdev/orca-fleet-monitor) 的非官方分支，基于上游 **v1.6.1**，集成了 [Agent Speed](https://github.com/zoefix/agent-speed) 的用量统计和仪表盘，无需另装 Agent Speed。简中版独立编号，使用上游语言设置，部分语言的新增文案仍显示英文。
 
 <p align="center">
   <img src="media/readme/agent-speed-card.png" width="442" alt="浅色设备概览中的 Agent Speed 卡片，显示仪表盘、实时曲线和今日用量">
@@ -11,33 +11,39 @@
 
 <p align="center"><sub>示例数据 · 浅色与深色侧栏 · <a href="media/readme/agent-speed-overview.png">查看完整设备概览</a></sub></p>
 
-在 **Fleet Monitor → 选择设备 → 概览** 的内存卡下方查看 **Agent Speed**。卡片每秒刷新当前设备的速度、生成和工具状态、最近 1 / 2 / 5 分钟的曲线及今日摘要。点「完整面板」打开独立的「Agent 速度」侧栏，可切换主机、查看各个 Agent、来源和历史。独立面板有自己的主机选择，默认汇总全部主机。
+在 **Fleet Monitor → 选择设备 → 概览** 查看 **Agent Speed**，默认位于内存卡下方。使用各张卡片左上方的六点手柄上下拖动可调整顺序，刷新和重开后保留，也可聚焦手柄后按 Alt+上/下键调整。卡片每秒刷新当前设备的速度、生成和工具状态、最近 1 / 2 / 5 分钟的曲线及今日摘要。点「完整面板」打开独立的「Agent 速度」侧栏，可切换主机、查看各个 Agent、来源和历史。独立面板有自己的主机选择，默认汇总全部主机。
 
-**本机用量采集、WSL、向配对设备分享、接收配对设备统计均默认关闭**。点「前往开启」只打开说明页。要看远程速度，请在本机开启采集和接收，并在相应设备上开启采集和分享。未收到有效读数时，卡片会给出提示。切换到活动页或离开设备时，卡片停止请求数据，后台采集依旧遵循插件设置。
+首页每台设备的 CPU、内存图下方显示两列实时指标：**tok/s 为近 3 秒输出速率，活跃请求为正在生成的 Agent 请求数**。工具执行和空闲不计入活跃请求；此处不使用今日累计。缺测、陈旧、离线和零值分别展示，远端没有自己的有效数据时不会借用本机读数。
+
+两个数值下方各有一张与上排对齐的趋势小图，沿用 30 分钟窗口、曲线和末端圆点，各按自己的量纲缩放。每台设备独立保存实际采样，缺测或过期会清空；后台重启后从新采样开始，空闲的有效读数为零。
+
+**本机采集、WSL、单机授权、分享和接收配对日志均默认关闭**。在 Fleet 首页展开对应服务器卡片下的「采集 Agent 用量」，确认范围后点「仅授权此设备」。支持的 Windows 无头 Orca 服务器无需安装插件或开启分享。独立「Agent 速度」页默认显示所有有效设备合计；底栏的独立闪电也显示合计，点击可打开该页。Fleet 原底栏项只显示机器健康。
 
 ### 安装与退回
 
-需要 **Orca 1.4.248 或更高版本**，无需 npm。以下方式二选一。升级前记录设置，保留旧安装包，停用旧版并备份[历史目录](#跨机与隐私)。已用本地版的用户建议继续用 ZIP。切换安装来源可能产生独立的插件身份和设置，请勿同时启用多个版本。
+需要 **Orca 1.4.248 或更高版本**，无需 npm。ZIP 和 GitHub 两种来源选一种。升级建议沿用原来源；切换可能产生独立的插件身份和设置。请勿同时启用多个版本，开发目录也可能覆盖同名安装版。
 
 > [!WARNING]
-> 插件以 `trusted-worker` 运行，拥有当前用户的本机访问权限，可以读写文件、联网、运行程序，还能管理插件自身设置和发送通知。请核对来源、版本和权限，仅在信任代码时按 Orca 提示确认。
+> 插件以 `trusted-worker` 运行，拥有当前用户的本机访问权限，可以读写文件、联网、运行程序，还能管理插件自身设置和发送通知。相对简中版 1.5.3，插件 ID、最低 Orca 版本和声明的能力不变，新增 `speed.show` 命令及 `agent-speed` 状态栏项，可能需要重新审批。遇到 `approval_required` 时先核对来源、版本、权限和变更；仅在信任时按 Orca 对本次操作给出的命令确认，不要复用旧审批指纹。
 
-**用发布包安装**：从 [Release](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/tag/v1.5.3) 下载 `Fleet-Monitor-v1.5.3-zh-CN-Agent-Speed.zip`，核对页面上的 SHA-256 后解压到新目录。进入直接含 `orca-plugin.json` 的目录，检查插件为 `local.fleet-monitor`、版本为 `1.5.3`，再安装。
+**升级或换版本前**：记录设置，保留旧安装包。如需取消单机授权，先在原版本逐台撤销并确认保存，再停止采集、停用插件并备份[历史目录](#跨机与隐私)。关闭采集不等于撤销。自 1.6.2 起，采用相同授权格式的正式安装版按本机用户、Orca 数据目录和发布者区分，升级或回退不会仅因内容哈希变化恢复已撤销的授权。开发副本按入口路径隔离。不迁移无法确认的旧授权；旧代码仍可能读取它自己的授权文件。安装后复核设置与设备授权。
 
-```sh
+**ZIP 安装或升级**：在 [v1.6.2 发布页](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/tag/v1.6.2) 下载 `Fleet-Monitor-v1.6.2-zh-CN-Agent-Speed.zip`，不要选 GitHub 自动生成的 Source code。用 PowerShell 的 `Get-FileHash .\Fleet-Monitor-v1.6.2-zh-CN-Agent-Speed.zip -Algorithm SHA256` 与发布页校验值比对，一致后解压到新目录。进入直接含 `orca-plugin.json` 的目录，运行第一条命令，核对 `local.fleet-monitor`、版本 `1.6.2` 后再运行第二条。目录安装的更新只会重新复制原目录，换新目录请从新目录重装。
+
+```powershell
 orca plugin inspect .
-orca plugin install . --environment local
+orca plugin install (Get-Location).Path --environment local
 ```
 
-**从 GitHub 安装**：使用本仓库的版本标签，发布者为 `GuChenkano`。配对设备也需要安装支持 Agent 速度的版本，才能分享该设备的用量。
+**GitHub 安装**：从本 fork 的标签安装，发布者由仓库所有者 `GuChenkano` 确定。此后执行插件更新会跟随新版本标签；请以实际安装键为准。
 
-```sh
-orca plugin install GuChenkano/orca-fleet-monitor-Simplified-Chinese@v1.5.3 --environment local
+```powershell
+orca plugin install GuChenkano/orca-fleet-monitor-Simplified-Chinese@v1.6.2 --environment local
 ```
 
-**注意**：插件内的加星链接、清单中的仓库地址和远端安装提示仍指向上游 `mswdev/orca-fleet-monitor`。在其他设备上安装简中版时，请在对应主机使用上面的简中版命令。
+**来源区别**：清单的仓库地址指向[本简中版](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese)。插件内的加星操作和链接仍面向上游 `mswdev/orca-fleet-monitor`；远端安装提示中的 `mswdev.fleet-monitor` 也是上游社区版。如需简中版日志分享，请在支持安装插件的目标主机上安装兼容版本。单机授权直采不要求远端安装插件。
 
-**退回旧版**：先关闭采集、停用当前版本，再从保留的目录重新安装旧版并核对设置，或重新启用原来的英文版。请勿在插件运行中覆盖历史文件。
+**退回 1.5.3**：先按上面的换版本步骤撤销不再需要的授权、停采、停用和备份。ZIP 用户从保留的旧目录或[旧版安装包](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/download/v1.5.3/Fleet-Monitor-v1.5.3-zh-CN-Agent-Speed.zip) 重装，核对[旧版校验值](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/tag/v1.5.3)及版本 `1.5.3`；GitHub 用户把安装命令中的标签改为 `@v1.5.3`。旧版没有单机授权管理入口。只在插件停用时恢复备份，重启后核对设置。
 
 ### 从哪里开始
 
@@ -48,7 +54,7 @@ orca plugin install GuChenkano/orca-fleet-monitor-Simplified-Chinese@v1.5.3 --en
 | 采集本机用量 | 读取当前用户已有会话日志，包括 Orca 外的会话。启动和重开会串行回算全部可发现的历史。普通批次约读 12 MiB、160 个文件或 4096 个响应，达到任一预算后下批续读，切分以数据块为准。出现“正在分批读取历史会话”时数字仍会变化。 |
 | 本机来源 | 留空发现下表所有来源，或填写区分大小写的标识，以逗号分隔，例如 `codex, claudeCode`。无效标识会暂停此次扫描。 |
 | 包含正在运行的 WSL | 仅 Windows。每约 5 秒列出已运行的发行版，查询其默认用户的 HOME，经 WSL 文件共享读日志，计入本机。跳过未运行的发行版，不使用 SSH。 |
-| 在本机保留历史 | 默认开，启用采集后生效。按本地日、来源和设备长期保存汇总及本机响应指纹。关闭后仅用内存，保留已写文件。 |
+| 在本机保留历史 | 默认开，启用采集后生效。按本地日、来源和设备长期保存汇总及本机和单机直采响应的去重指纹。关闭后仅用内存，保留已写文件。 |
 | 向配对设备分享、接收配对设备统计 | 两端分别选择，具体方式见下文。只开启本机采集不会发布速度数据。 |
 | 额度账号别名 | 同一来源使用同一账号的设备填写相同非敏感别名，最多 32 个字母、汉字、数字、下划线或短横线。留空按机器分开，勿填邮箱、密钥或账号凭证。 |
 | 曲线时长和表盘满刻度 | 选择 1、2、5 分钟。满刻度可设 50–2000 tok/s，默认 2000。 |
@@ -66,11 +72,19 @@ orca plugin install GuChenkano/orca-fleet-monitor-Simplified-Chinese@v1.5.3 --en
 
 ### 跨机与隐私
 
-先在 Orca 中完成设备配对。在要分享的机器启用兼容版本的本机采集和“向配对设备分享”，在查看机启用本机采集和“接收配对设备统计”。随后在来源区域切换“全部主机”、本机或单台设备。远端仅启用原版 Fleet 时仍可看设备状态，但没有 Agent 统计。
+先在 Orca 中完成配对，再选择获取数据的方式。**以下两条通道都会传输带时间的用量信息，并非只有总数。**
 
-- 分享端约每 5 秒把本机数据单独写入插件日志。**能读取插件日志的配对端可见项目简称、模型、阶段、推理强度、匿名标识、速度、评分、用量、费用及额度**。别名以摘要传输，短别名仍可能被猜出。关闭分享后，已有记录保留到日志轮换。日志接收不要求在对端开启原有“发布本机读数”。
-- 只发送本机数据，接收内容不转发。每条速度消息限 7168 个字符，超量时优先保留主要读数，历史轮转补发。离线或超过约 15 秒无新数据的主机退出实时合计，已收历史保留。重连后逐步补齐。能匹配稳定匿名响应键的近期实测区间会尝试跨机去重。仅有汇总、估算或缺少标识时无法可靠去重，**多机日用量按机器相加，复制同份日志可能重复计入**。
-- 原 Fleet 的“发布本机读数”默认开，继续写入独立的设备信息，包括部分进程名，macOS 和 Linux 上还会包含进程所属用户。要停止两类分享，分别关闭相应开关。
+- **单机授权直采**：在本机 Fleet 首页展开目标设备的「采集 Agent 用量」，如有提示先启用本机采集，确认范围后再点「仅授权此设备」。需要支持配对终端的 Windows 无头 Orca、可用的本地工作区和 Node.js 24。插件在远端临时终端读取当前用户默认目录中的 Agent 日志，回传下述统计；不回传对话正文、原始日志、项目名、模型、额度或密钥。不在远端安装插件，不开启日志分享或接收。临时终端对有权限管理它的客户端可见。收起侧栏不会撤销授权。
+- **配对日志分享**：分享端需安装兼容版本，开启本机采集和「向配对设备分享」；查看端开启本机采集和「接收配对设备统计」。分享端约每 5 秒写入本机插件日志。**能读该日志的配对端除下述统计外，还可看到项目简称、模型、阶段、推理强度、标识摘要、评分及额度信息**。账号别名以摘要传输，短别名仍可能被猜出。关闭分享后，已有记录保留到日志轮换。此通道与 Fleet 的「发布本机读数」独立。
+
+**两条通道的统计粒度**：包括采样和发送时间、速率及估算占比、生成和工具计数、按秒趋势、按来源统计及日汇总（输入输出量、请求数、实测输出量与时长、峰值及时间、费用估算和缺价请求数）。每条消息还可包含**最近 5 分钟内结束的最多 32 条实测响应**，逐条带来源、计量起止时间、输出 token 数和去重指纹。该上限针对单条消息，连续更新可覆盖更多响应。时间信息可反映工作时段，指纹可关联同一响应。费用为离线估算，不是实际账单；关闭费用显示不会改变传输内容。
+
+**仅直采的历史补齐**：还会分批回传已完成响应的日期、来源、去重指纹、输入和输出量、请求数、计量时长及费用估算（未知时为空）。这些记录不限于最近 5 分钟，用来识别轮换和重连前后的同一响应，不含逐条起止时间。本机历史文件仅保存汇总及去重指纹，不保存逐条用量。关闭历史时仅在本次采集中去重；已删除且从未收到指纹的记录无法精确还原。
+
+**暂停和撤销**：关闭本机采集会暂停直采，重新开启后已有授权可恢复。展开同一入口可重连或「撤销授权」。若出现「撤销未保存」，本次已停采，但重启后可能恢复；检查本机写入权限并点「重试撤销」，确认回到「采集 Agent 用量」。撤销保留已保存的本机历史，不会关闭另行启用的日志接收。单机授权生效时同一设备不重复计入配对日志。更多细节见[开发说明](docs/LOCAL-DEVELOPMENT.md)。
+
+- 只分享本机数据，接收内容不转发。配对日志的每条速度消息限 7168 个字符，超量时优先保留主要读数，历史轮转补发。离线或超过约 15 秒无新数据的主机退出实时合计，已收历史保留。重连后逐步补齐。能匹配稳定响应指纹的近期实测区间会尝试跨机去重。仅有汇总、估算或缺少标识时无法可靠去重，**多机日用量按机器相加，复制同份日志可能重复计入**。
+- 原 Fleet 的「发布本机读数」默认开，继续写入独立的设备信息，包括部分进程名，macOS 和 Linux 上还会包含进程所属用户。要停止两类分享，分别关闭相应开关。
 - 分析日志时会读取包含正文的会话文件。速度模块不读取账号凭证文件，不保存或分享对话正文、工具输入输出、密钥或完整路径，不调用模型或新建常驻服务。历史约每 30 秒和正常退出时写回。需清空时，先停止采集并备份，再移走 `speed-v1` 目录。重开会按仍存在的日志回算。
 
 | 系统 | 默认历史目录 |
@@ -109,14 +123,14 @@ orca plugin install GuChenkano/orca-fleet-monitor-Simplified-Chinese@v1.5.3 --en
 
 ### 来源和验收范围
 
-固定简中基线为 `62d3a395`。速度功能参考 [zoefix/agent-speed 的固定版本](https://github.com/zoefix/agent-speed/tree/19dc20fa3dcc8b7b7e81425e0c91c3bea6d0fa08)，移植指标、日志适配、计价和表盘素材，原作者 zoefix，MIT 许可见 [第三方声明](THIRD_PARTY_NOTICES)。Fleet Monitor 原许可见 [LICENSE](LICENSE)。
+简中版以 `v1.5.3` 为前一公开版，合入 [Fleet Monitor v1.6.1](https://github.com/mswdev/orca-fleet-monitor/tree/eff8516be9966ece9137d490ba31e1e1da66e6da)，原作者 mswdev，见 [LICENSE](LICENSE)。速度功能参考 [zoefix/agent-speed 的固定版本](https://github.com/zoefix/agent-speed/tree/19dc20fa3dcc8b7b7e81425e0c91c3bea6d0fa08)，移植指标、日志适配、计价和表盘素材，原作者 zoefix，MIT 许可见 [第三方声明](THIRD_PARTY_NOTICES)。
 
-源码目录中可运行 `orca plugin test . --json`。1.5.3 发布前通过 951 项测试。`tools/speed-sources-fixtures.mjs` 对照公开样例的 23 个来源、276 个响应，`tools/speed-engine-check.mjs` 核对实时、历史、评分、价格及额度算例。`tools/speed-sources-cli.mjs` 读取单独提供的脱敏验收目录，可选传入解压后的插件目录。另已核对 Windows Codex 0.169.0 和 Claude Code 2.1.326 在本地模拟响应下生成的脱敏记录。配对和 WSL 使用模拟环境验证，未对所有客户端版本、线上账号和操作系统做实机测试。
+源码检查、模拟测试和运行包核验步骤见[开发说明](docs/LOCAL-DEVELOPMENT.md)。示例图用于说明界面，并非本版本实机验收记录。不同客户端版本、日志布局、配对环境和平台的可用性可能不同；自动化测试不代表已验证所有实机组合。各版本实际验证范围见各自发布说明。
 
 ---
 
 <details>
-<summary>上游 Fleet Monitor 英文文档（安装命令、版本徽章和示例均指向英文原版）</summary>
+<summary>上游 Fleet Monitor 英文文档（安装、权限、隐私和示例仅适用于上游原版，不含 Agent Speed）</summary>
 
 <div align="center">
 
@@ -197,6 +211,7 @@ The panel opens on an overview with one card per machine. Click a card for that 
 - A machine that goes offline keeps its last readings and says when it was last seen.
 - Charts glide to each new reading, and figures count up or down to their new values. With your system's reduce motion setting on, everything changes at once.
 - The foot of the overview shows which version of Fleet Monitor this computer runs. A machine's detail lists the version it runs. When one machine runs an older version than another, its card has a red **Outdated Version** tag, and its detail says which version is newer and how to update it there: the exact command, when the panel can tell how it was installed, or where to find it in settings.
+- Each card shows which version of Orca the machine runs, small at its bottom right, and the detail lists it. It turns red when another of your machines runs a newer one, and pointing at it names that machine. Orca tells Fleet Monitor only which version it runs, not which releases exist, so machines all on the same version are all shown as current.
 - A status bar item names the machine that most needs attention, such as `Mac Studio strained · 1 offline`, and lists every machine in its tooltip. Clicking it opens the panel.
 - Colours follow your Orca theme, light or dark. A reading at an OK level is drawn in the same green as an OK machine's dot, because Orca's theme accent is its text colour. You can pick your own colour for each level in [Settings](#settings).
 
@@ -209,6 +224,8 @@ To add a machine, pair it in Orca under **Settings → Remote Orca servers → A
 ## Two levels of detail
 
 A paired server appears at the basic level as soon as Orca reaches it. Install Fleet Monitor on that server too and it moves to the full level. This computer is always full.
+
+A server that runs Orca's headless server instead of the desktop app stays at basic for now. That server does not load plugins yet, so Fleet Monitor cannot be installed on it. This covers a WSL host, the server-only Linux install, and `orca serve` on Linux, which uses it by default.
 
 <p align="center">
   <picture>
@@ -369,6 +386,7 @@ On a Linux desktop, type `orca-ide` where these commands say `orca`.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| Language | Follow Orca | The language of the panel, the status bar item and memory alerts: any language Orca itself comes in. Follow Orca uses Orca's own language. [Languages](#languages) has the details. |
 | Fast interval | 5 s | How often machines are read while a Fleet Monitor panel is open. 2 to 60 seconds. |
 | Slow interval | 60 s | How often they are read for the status bar while no panel is open. 15 seconds to 1 hour. |
 | CPU busy, strained, critical at | 70,&nbsp;85,&nbsp;95&nbsp;% | The thresholds for the CPU level. |
@@ -381,6 +399,14 @@ On a Linux desktop, type `orca-ide` where these commands say `orca`.
 | Orca CLI path | Empty | Leave it empty to find the CLI that ships with this Orca. On Windows that is `orca.exe`; a path to `orca.cmd` uses the `orca.exe` beside it. |
 | Publish this machine's readings | On | Writes a short reading to this plugin's log every 5 seconds, so a paired desktop can show this machine at the full level. It also writes the names and owners of its top processes about every 30 seconds. |
 | Monitor in the background | On | Reads machines on the slow interval while no panel is open, to keep the status bar current and to send memory alerts for paired machines. Off, paired machines alert only while a panel is open. |
+
+## Languages
+
+Fleet Monitor speaks every language Orca itself comes in: English, Simplified Chinese (简体中文), Traditional Chinese (繁體中文), Korean (한국어), Japanese (日本語), Spanish (Español), French (Français), Portuguese (Português), Russian (Русский), Turkish (Türkçe) and German (Deutsch). By default it follows Orca's own language; the **Language** setting picks one instead. A language Fleet Monitor has no translation for (one a language-pack plugin adds to Orca, say) is shown in English. Before a panel has opened since the plugin started, the status bar and alerts follow the operating system's language, because Orca tells only panels its language.
+
+Orca shows a plugin's setting names, descriptions and command names as the plugin's manifest writes them, in one language, so those stay in English. The language setting lists each language in its own name.
+
+To add a language, copy `panel/locales/en.mjs` to a file named for the language (`ja.mjs`, `pt-BR.mjs`), translate its strings, add it to `panel/locales/index.mjs`, and add its id and name to the `language` setting in `orca-plugin.json`. Any string left out shows in English. `npm test` checks that each file's keys and placeholders match English. The translations other than English were written with an AI translator agent (`.claude/agents/fleet-translator.md`), using Orca's own translation of each language for its terms, and have not all been checked by native speakers yet: corrections are welcome. To add a language with it, ask Claude Code to run the `fleet-translator` agent for that language; `node tools/check-locale.mjs panel/locales/<id>.mjs` checks a file by hand.
 
 ## In the background
 
@@ -399,6 +425,7 @@ Reading a machine means running the Orca CLI, one short-lived process per read. 
 - While a panel is open, the diagnostics call for a full machine, and for this computer, runs every 15 seconds instead of every 5.
 - At most two reads run at once. A machine that fails to answer moves to two slots of its own, so it can hold up the others for one call at most, until the 15-second timeout.
 - Fleet Monitor retries an unreachable machine with a growing delay, up to 5 minutes.
+- While a panel is open, each machine that answers is asked which version of Orca it runs (`orca status`) every 5 minutes, and at once when it comes back from offline. With no panel open it is not asked.
 - While a machine's Activity tab is on screen, the panel asks for its processes every 5 seconds for this computer and every 10 seconds for a paired machine. The full list for this computer is read only while asked for; its lighter 30-second reading, which names the largest process and feeds the published top list, runs in the background.
 
 Measured on a Mac, the worker uses about 1% of one core with nobody looking. Reading the temperatures adds one `osascript` run every 30 seconds, about 0.07 seconds of CPU and 28 MB for a tenth of a second on an M1 Max. While this computer's Activity tab is open, it uses about 8% of one core to read its processes, and stops 20 seconds after the tab closes. On Linux nearly everything is read from files, under `/proc` and `/sys` and, for the names of process owners, `/etc/passwd`: reading 1,000 processes took about a tenth of a second of CPU in a test VM. On Windows the figures come from one PowerShell process that Fleet Monitor starts with its first reading and keeps running. On a Windows 11 desktop with 32 logical processors and about 430 processes, it held about 150 MB (130 MB private) and answered each request in 10 to 50 ms, after a first answer that took 6 to 7 seconds. With nobody looking, it and the worker used about 0.6% of one core between them. With this computer's Activity tab open, they used about 1.3%, and a full process list took about 30 ms.
@@ -427,7 +454,7 @@ Anyone who can read that machine's plugin logs can read these lines. That means 
 Fleet Monitor is a full-access (`trusted-worker`) plugin: its worker runs as a Node process on your machine.
 
 - It asks for two capabilities: `settings:own`, and `notifications:show` for the memory notifications. It adds one panel, one status bar item and two commands, **Show Fleet Monitor** and **Fleet Monitor: Send a test alert**.
-- It runs these Orca CLI commands, all read-only: `environment list`, `host list`, `diagnostics memory`, `plugin list` and `plugin logs`. The last three also run against paired servers.
+- It runs these Orca CLI commands, all read-only: `environment list`, `host list`, `diagnostics memory`, `plugin list`, `plugin logs` and `status`. The last four also run against paired servers.
 - It runs `plugin open` on this machine when you click the status bar item.
 - On macOS it runs `vm_stat` and `sysctl` with each 5-second reading, to measure memory, swap and memory pressure, and `sysctl -n hw.perflevel0.logicalcpu hw.perflevel1.logicalcpu` once, to learn which cores are which. It also runs `ps` and `top` for the process list, `netstat` and `route` for the network, `ioreg` for disk traffic and the GPU, `mount` once a minute for the list of disks, `pmset` for the battery, and `osascript` every 30 seconds for the temperatures, with a short script that reads its chip's temperature keys from the SMC (it asks the SMC for nothing but a key's type and its value). On Linux it reads files under `/proc` and `/sys`, among them the name of each process's executable, and `/etc/passwd` for the names of process owners, and runs `nvidia-smi` for the GPU's utilisation and temperature when an NVIDIA driver is loaded and `zfs list` once a minute when a ZFS pool is mounted. On Windows it keeps one Windows PowerShell process running and asks it for the memory, network, disk, drive, GPU, battery, thermal zone and process figures, which come from .NET, the system's performance counters and, for the list of drives once a minute, WMI's `Win32_Volume`. On a Windows computer with no battery it runs NVIDIA's `nvidia-smi.exe` every 30 seconds, where NVIDIA's driver has put it, for the GPU's temperature. It runs `qprocess *` for the names of process owners, at most every 2 seconds and usually every 10, and `taskkill` to end a CLI call that timed out.
 
@@ -478,7 +505,7 @@ There are no runtime dependencies and no build step. Orca runs the TypeScript as
 
 ### Previewing the panel
 
-`tools/preview/` runs the real panel against a stand-in for Orca, fed with invented sample data (`tools/preview/sample-fleet.mjs`, and `tools/preview/activity-sample.mjs` for what 1.2 adds). It covers every state in light and dark and with invented host themes, at 220, 360 and 700 px. Two of the host themes, `orca-dark` and `orca-light`, set the accent to the text colour, as Orca's own themes do, `version=1.4.0` in the address shows versions, with the Mac mini on an older one, and `ok=`, `busy=`, `strained=` and `critical=` try the colour settings (`ok=%230072b2`); `tools/preview/activity.html` has each state of the Activity tab. No real machine names appear, so its images are safe to publish.
+`tools/preview/` runs the real panel against a stand-in for Orca, fed with invented sample data (`tools/preview/sample-fleet.mjs`, and `tools/preview/activity-sample.mjs` for what 1.2 adds). It covers every state in light and dark and with invented host themes, at 220, 360 and 700 px. Two of the host themes, `orca-dark` and `orca-light`, set the accent to the text colour, as Orca's own themes do, `version=1.4.0` in the address shows versions, with the Mac mini on an older one, `orca=1.4.287` shows each card's Orca version, the Mac mini's one release behind, and `ok=`, `busy=`, `strained=` and `critical=` try the colour settings (`ok=%230072b2`); `tools/preview/activity.html` has each state of the Activity tab. No real machine names appear, so its images are safe to publish.
 
 ```sh
 npm run preview                       # then open http://127.0.0.1:4173/tools/preview/
@@ -516,7 +543,7 @@ node tools/preview/shoot-capture.mjs --file .orca/captures/here.json --out /tmp/
 ### Layout
 
 - `src/` is the worker: sampler, beacon, poller, merge, health, history, bridge, bounds, settings and status bar. It schedules on its own steady clock (`steadyClock` in `src/worker.ts`), which a wall clock set back does not move. Network, disk, GPU, battery and processes have one set of readers per platform: `mac-system.ts` and `processes.ts`, `linux-system.ts` and `linux-processes.ts`, and `win-system.ts` and `win-processes.ts` with the PowerShell process they share in `win-host.ts`.
-- `panel/` is plain HTML, CSS and JavaScript modules. `fleet-binding.mjs` keeps the fleet current and turns it into the panel's model, `view.mjs` draws that model, `activity.mjs` draws the Activity tab and the memory line from its own view-model, and `style.css` holds the design.
+- `panel/` is plain HTML, CSS and JavaScript modules. `i18n.mjs` says everything, the worker's words included, from one file per language in `panel/locales/`. `fleet-binding.mjs` keeps the fleet current and turns it into the panel's model, `view.mjs` draws that model, `activity.mjs` draws the Activity tab and the memory line from its own view-model, and `style.css` holds the design.
 - `test/` has unit tests for both, run by `orca plugin test`. The panel's drawing is tested in a small fake DOM (`test/fake-dom.ts`) that refuses to parse any string as markup.
 - `media/` has the icon, cover and screenshots the manifest lists, and `media/readme/` the images on this page.
 

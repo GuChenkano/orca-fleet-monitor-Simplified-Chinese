@@ -18,7 +18,7 @@ export type OrderStore = {
   onChange?(listener: () => void): () => void
 }
 
-export function createOrderStore(storage?: Pick<Storage, 'getItem' | 'setItem'> | null): Required<OrderStore>
+export function createOrderStore(storage?: Pick<Storage, 'getItem' | 'setItem'> | null, key?: string): Required<OrderStore>
 
 export function revealCard(root: ParentNode, card: Element | null, win?: Window | null): void
 

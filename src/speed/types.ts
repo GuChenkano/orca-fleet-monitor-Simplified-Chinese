@@ -16,9 +16,10 @@ export type Quota = {
   source: string; account: string; minutes: number; percent: number
   resetsAt: number | null; observedAt: number; spentUsd?: number; capUsd?: number
 }
-export type Batch = { responses: Reading[]; agents: Agent[]; quotas: Quota[]; warnings: string[] }
+type Replay = { replaying?: boolean; pendingSources?: string[] }
+export type Batch = Replay & { responses: Reading[]; agents: Agent[]; quotas: Quota[]; warnings: string[]; readable?: boolean }
 export type ScanOptions = {
-  home: string; now: number; roots?: Record<string, string[]>; sources?: string[]
+  home: string; now: number; defaultPathsOnly?: boolean; roots?: Record<string, string[]>; sources?: string[]
   account?: string; signal?: AbortSignal
 }
 export type Daily = {
@@ -32,15 +33,23 @@ export type AgentRow = {
   phase: Phase; rate: number | null; score: number | null; provisional: boolean
   host?: string; parentId?: string | null
 }
-export type Frame = {
+export type Frame = Replay & {
   rate: number; estimatedShare: number; generating: number; tools: number
   series: number[]; estimated: number[]; agents: AgentRow[]
   sources: (Totals & { rate: number })[]; today: Totals; quotas: Quota[]
 }
+export type OverviewHistory = { since: number | null; offset?: number; t: number[]; requestsT?: number[]; rate: number[]; requests: number[] }
+export type SpeedOverview = { now: number; machines: OverviewMetric[] }
+export type RemoteAccess = { key: string; granted: boolean; state: 'off' | 'revokePending' | 'paused' | 'starting' | 'connected' | 'retry' | 'unsupported' }
+export type OverviewMetric = {
+  access?: RemoteAccess
+  id: string; state: 'ready' | 'disabled' | 'loading' | 'unavailable' | 'stale' | 'offline'
+  rate: number | null; requests: number | null; estimated: boolean; history: OverviewHistory | null
+}
 export type Net = { rx: number | null; tx: number | null; history: number[] }
 export type SpeedView = Frame & {
-  now: number; enabled: boolean; loading: boolean; warnings: string[]
-  hosts: { id: string; name: string; online: boolean; ageMs: number }[]
+  now: number; enabled: boolean; loading: boolean; sampled: boolean; warnings: string[]
+  hosts: { id: string; name: string; online: boolean; ageMs: number; direct?: boolean; state?: OverviewMetric['state'] }[]
   selected: string; net: Net | null; settings: {
     minutes: number; redline: number; showCost: boolean; showScore: boolean
     showQuota: boolean; showNet: boolean

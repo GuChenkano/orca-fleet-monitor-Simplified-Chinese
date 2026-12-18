@@ -20,6 +20,9 @@ export type FleetSettings = {
   fahrenheit: boolean
   /** The "Star on GitHub" link at the foot of the overview. */
   starLink: boolean
+  /** The language Fleet Monitor speaks: 'auto' follows Orca's, else a language's id
+   *  (panel/locales). */
+  language: string
 }
 
 export const DEFAULT_SETTINGS: FleetSettings = {
@@ -32,7 +35,8 @@ export const DEFAULT_SETTINGS: FleetSettings = {
   backgroundMonitoring: true,
   memoryAlerts: true,
   fahrenheit: false,
-  starLink: true
+  starLink: true,
+  language: 'auto'
 }
 
 const LIMITS = {
@@ -74,6 +78,7 @@ export function readSettings(raw: Record<string, unknown> | null | undefined): F
     backgroundMonitoring: r.backgroundMonitoring !== false,
     memoryAlerts: r.memoryAlerts !== false,
     fahrenheit: r.fahrenheit === true,
-    starLink: r.starLink !== false
+    starLink: r.starLink !== false,
+    language: typeof r.language === 'string' && r.language.trim() ? r.language.trim() : 'auto'
   }
 }

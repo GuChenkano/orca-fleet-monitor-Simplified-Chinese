@@ -5,11 +5,13 @@
 // Query: state=live|empty|connecting|loading|error  theme=light|dark  machine=<id> (opens its
 // detail)  host=<token set> (pretend a user theme)  live=1 (moving data)  install=open (expands
 // the basic machine's install row)  pair=open (opens the pairing hint)  version=<x.y.z> (the
-// worker's version, at the foot)  ok=, busy=, strained=, critical=<colour> (the colour settings,
-// such as ok=%230072b2 or critical=purple)
+// worker's version, at the foot)  orca=<x.y.z> (the version of Orca each machine runs, on its
+// card)  ok=, busy=, strained=, critical=<colour> (the colour settings, such as ok=%230072b2 or
+// critical=purple)  lang=en|zh-CN (the panel's language)
 import { applyColors, colorsOf, COLOR_SETTINGS } from '../../panel/colors.mjs'
 import { applyHealthContrast } from '../../panel/contrast.mjs'
 import { createFleetBinding, externalOpener } from '../../panel/fleet-binding.mjs'
+import { setLanguage } from '../../panel/i18n.mjs'
 import { mountFleetView } from '../../panel/view.mjs'
 import { createFakeOrca } from './fake-orca.mjs'
 
@@ -54,6 +56,7 @@ const HOST_THEMES = {
 }
 
 const params = new URLSearchParams(location.search)
+document.documentElement.lang = setLanguage(params.get('lang') ?? 'en')
 const host = HOST_THEMES[params.get('host') ?? '']
 const theme = host?.scheme ?? (params.get('theme') === 'dark' ? 'dark' : 'light')
 document.documentElement.classList.add(theme)
@@ -68,7 +71,8 @@ const { orca } = createFakeOrca({
   state: params.get('state') ?? 'live',
   live: params.get('live') === '1',
   external: params.get('external') !== '0',
-  version: params.get('version')
+  version: params.get('version'),
+  orcaVersion: params.get('orca')
 })
 window.orca = orca
 const binding = createFleetBinding(orca)

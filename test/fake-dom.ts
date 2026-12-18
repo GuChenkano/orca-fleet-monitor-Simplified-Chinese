@@ -123,6 +123,7 @@ export class FakeElement extends FakeNode {
   get offsetTop(): number {
     return this.ownerDocument.layout?.(this)?.top ?? 0
   }
+
   get offsetWidth(): number {
     return this.ownerDocument.layout?.(this)?.width ?? 0
   }
@@ -219,6 +220,9 @@ export class FakeElement extends FakeNode {
   }
 
   readonly classList = {
+    contains: (token: string) => (this.getAttribute('class') ?? '').split(/\s+/).includes(token),
+    add: (token: string) => this.classList.toggle(token, true),
+    remove: (token: string) => this.classList.toggle(token, false),
     toggle: (token: string, force: boolean) => {
       const classes = new Set((this.getAttribute('class') ?? '').split(/\s+/).filter(Boolean))
       if (force) classes.add(token)

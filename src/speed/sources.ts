@@ -12,13 +12,14 @@ import { DeepSeek, Gemini, Grok, Kimi, Pi } from './sources/journals.ts'
 import { Droid } from './sources/droid.ts'
 import { hermes } from './sources/hermes.ts'
 import { effort, hash, Ledger, object, project, Session, tag } from './sources/session.ts'
-import { database, discover, document, locations, smallFile, wants } from './sources/discovery.ts'
+import { database, DefaultPaths, discover, document, locations, smallFile, wants } from './sources/discovery.ts'
 import type { File } from './sources/discovery.ts'
 import { DatabaseReader } from './sources/sqlite.ts'
 import { BitFun } from './sources/bitfun.ts'
 import { codexFrames, dshFrames } from './sources/zstd.ts'
 
 const MiB = 1 << 20
+const FILES_PER_SCAN = 160
 const compressed = /\.zst(?:d)?$/
 const readers = {
   codex: Codex, claudeCode: Claude, qoderCli: Claude, deepseek: DeepSeek, gemini: Gemini, grokBuild: Grok, kimi: Kimi,
@@ -29,6 +30,7 @@ type Cursor = {
   identity: string; size: number; mtime: number; extra: string; checked: number; offset: number
   reader?: InstanceType<(typeof readers)[keyof typeof readers]>
   db?: DatabaseReader
+  observed?: boolean
   partial: Buffer[]; length: number; guard?: { length: number; digest: string }
   stream?: AsyncGenerator<number>
 }
@@ -39,8 +41,9 @@ async function stat(path: string) {
   return { size: info.size, mtime: info.mtimeMs, identity: info.dev + ':' + info.ino + ':' + info.birthtimeMs }
 }
 
-async function inspect(file: File, signal?: AbortSignal) {
+async function inspect(file: File, signal?: AbortSignal, paths?: DefaultPaths) {
   const { source, path } = file
+  if (paths && !await paths.allows(dirname(path))) return
   const info = await stat(path)
   if (!info || signal?.aborted) return
   const sidecar = database.test(path) ? path + '-wal'
@@ -96,7 +99,7 @@ async function* readLines(ledger: Ledger, file: Info, cursor: Cursor, sessions: 
       cursor.length += part.length
       if (cursor.length > 32 * MiB) {
         cursor.partial = []
-        ledger.warnings.add('已跳过超过 32 MiB 的日志行')
+        ledger.warnings.add('speed.warning.longLine')
       } else if (nl < 0) {
         cursor.partial.push(Buffer.from(part))
       } else if (cursor.length > 0) {
@@ -105,7 +108,7 @@ async function* readLines(ledger: Ledger, file: Info, cursor: Cursor, sessions: 
         if (source === 'hermes') hermes(ledger, sessions, dirname(path), line)
         else if (reader) {
           let row
-          try { row = JSON.parse(line) } catch { ledger.warnings.add('已跳过格式不完整的日志行') }
+          try { row = JSON.parse(line) } catch { ledger.warnings.add('speed.warning.incompleteLine') }
           if (object(row)) {
             if (reader instanceof Droid) reader.read(row, cursor.length)
             else reader.read(row)
@@ -138,8 +141,17 @@ async function unchangedTail(path: string, pos: number, guard: NonNullable<Curso
 export function createScanner() {
   let ledger = new Ledger()
   let scope = ''
+  let paths: DefaultPaths | undefined
   let filter = ''
   let nextDiscovery = 0
+  // 多页发现时暂留上一轮已验证的路径；删除、损坏或等待读取的路径立即撤销。
+  let readable = new Set<string>()
+  let previous: Set<string> | undefined
+  function confirm(path: string, c?: Cursor) {
+    previous?.delete(path)
+    if (c?.observed && c.db?.available !== false) readable.add(path)
+    else readable.delete(path)
+  }
   let pages: ReturnType<typeof discover> | undefined
   const cursors = new Map<string, Cursor>()
   const recent = new Map<string, File>()
@@ -149,11 +161,12 @@ export function createScanner() {
 
   async function scan(options: ScanOptions): Promise<Batch> {
     const { now, signal } = options
-    const identity = JSON.stringify([options.home, options.roots, options.account])
+    const identity = JSON.stringify([options.home, options.roots, options.account, options.defaultPathsOnly])
     const sources = JSON.stringify(options.sources || [])
     if (scope !== identity || filter !== sources) {
       for (const c of cursors.values()) await c.stream?.return(0)
       if (scope !== identity) {
+        paths = options.defaultPathsOnly ? new DefaultPaths(options.home) : undefined
         ledger = new Ledger()
         ledger.account = tag(options.account)
         bitfun = new BitFun(ledger)
@@ -164,6 +177,8 @@ export function createScanner() {
       queue.clear()
       cursors.clear()
       recent.clear()
+      readable.clear()
+      previous = undefined
       pages = undefined
       nextDiscovery = 0
     }
@@ -171,6 +186,14 @@ export function createScanner() {
     ledger.sources = options.sources
     ledger.warnings.clear()
     const candidates = new Map<string, File>()
+    // 发现页、近期轮询和上次未完成的队列都可能跨轮复用，打开前需重新核对目录和文件。
+    if (paths) {
+      paths.reset()
+      for (const [path, file] of queue) {
+        candidates.set(path, file)
+        if (candidates.size === FILES_PER_SCAN) break
+      }
+    }
     // A mass copy or extraction can mark an entire archive as recent.
     // Rotate through a bounded number of stat calls even in that case.
     const polls = Math.min(recent.size, 128)
@@ -181,14 +204,19 @@ export function createScanner() {
       recent.set(path, file)
     }
     if (!pages && now >= nextDiscovery && !signal?.aborted) {
-      const roots = await locations(options)
-      bitfun = new BitFun(ledger, roots.bitfun)
+      const roots = await locations(options, paths)
+      previous = readable
+      readable = new Set()
+      bitfun = new BitFun(ledger, roots.bitfun, paths)
       pages = discover(roots, signal)
       nextDiscovery = now + 10_000
     }
     if (pages && queue.size < 512 && !signal?.aborted) {
       const page = await pages.next(signal)
-      if (page.done) pages = undefined
+      if (page.done) {
+        pages = undefined
+        previous = undefined
+      }
       for (const f of page.value) candidates.set(f.path, f)
     }
 
@@ -197,12 +225,13 @@ export function createScanner() {
     const pending = Array.from(candidates.values())
     const work: Info[] = []
     for (let i = 0; i < pending.length && !signal?.aborted; i += 32) {
-      const stats = await Promise.all(pending.slice(i, i + 32).map(f => inspect(f, signal)))
+      const stats = await Promise.all(pending.slice(i, i + 32).map(f => inspect(f, signal, paths)))
       if (signal?.aborted) break
       for (const [j, file] of stats.entries()) {
         const path = pending[i + j].path
         const c = cursors.get(path)
         if (!file) {
+          confirm(path)
           recent.delete(path)
           queue.delete(path)
           if (c?.reader && ledger.agents.get(c.reader.agent.id) === c.reader.agent) ledger.agents.delete(c.reader.agent.id)
@@ -211,10 +240,13 @@ export function createScanner() {
           continue
         }
         if (c && !c.stream && file.identity === c.identity && file.size === c.size && file.mtime === c.mtime && file.extra === c.extra) {
+          confirm(path, c)
           if (now - c.checked > 120_000 && (!c.db || file.source === 'antigravity')) recent.delete(path)
           continue
         }
         if (!queue.has(path)) work.push(file)
+        // 等待配套文件时写入端也可能关闭并移除 WAL，重试不能一直沿用过时的文件信息。
+        else if (c?.db) queue.set(path, file)
       }
     }
     // Originals normally predate their copied histories. Do not let an old archive
@@ -233,8 +265,10 @@ export function createScanner() {
     let budget = 12 * MiB
     let touched = 0
     for (const file of new Set([...live, ...queue.values()])) {
-      if (signal?.aborted || budget <= 0 || touched++ >= 160 || ledger.changed.size >= 4096) break
+      if (signal?.aborted || budget <= 0 || touched++ >= FILES_PER_SCAN || ledger.changed.size >= 4096) break
       const { source, path, identity, mtime, size, extra } = file
+      // 若前排失效被移除，不允许本轮尚未校验的后排文件提前进入读取。
+      if (paths && !candidates.has(path)) break
       let c = cursors.get(path)
       try {
         const whole = path.endsWith('.zst') || path.endsWith('.json') || source === 'grokBuild' && extra !== c?.extra
@@ -250,11 +284,13 @@ export function createScanner() {
           cursors.set(path, c)
         }
         c.checked = now
+        const observations = ledger.observations
+        const changed = ledger.changed.size
         let pendingDb = false
         if (c.db) {
           pendingDb = !await c.db.read(extra !== '', signal)
         } else if (path.endsWith('.json')) {
-          if (size > 64 * MiB) ledger.warnings.add('已跳过过大的会话快照')
+          if (size > 64 * MiB) ledger.warnings.add('speed.warning.largeSnapshot')
           else {
             const doc = await document(path, 64 * MiB, signal)
             if (doc && c.reader instanceof Gemini) c.reader.read(doc)
@@ -262,7 +298,7 @@ export function createScanner() {
             budget -= size
           }
         } else if (size > c.size || c.stream) {
-          if (compressed.test(path) && !zlib.createZstdDecompress) ledger.warnings.add('当前环境无法读取 zstd 会话')
+          if (compressed.test(path) && !zlib.createZstdDecompress) ledger.warnings.add('speed.warning.zstd')
           else {
             c.stream ??= readLines(ledger, file, c, sessions, signal)
             while (budget > 0 && !signal?.aborted && ledger.changed.size < 4096) {
@@ -291,10 +327,14 @@ export function createScanner() {
           if (!pendingDb && !signal?.aborted) queue.delete(path)
         }
         if (c.reader) ledger.observe(c.reader.agent)
+        // 空闲增量和部分坏行允许沿用本文件此前的有效记录；整份替换会建立新游标。
+        c.observed ||= ledger.observations > observations || ledger.changed.size > changed
+        confirm(path, c)
         if (c.db && source !== 'antigravity' || mtime >= now - 120_000 ||
           (c.reader?.agent.lastLineMs ?? 0) >= ledger.cutoff || recent.has(path)) recent.set(path, file)
       } catch {
-        ledger.warnings.add(database.test(path) ? '部分会话数据库暂不可读或版本不支持' : '部分会话文件暂不可读')
+        confirm(path)
+        ledger.warnings.add(database.test(path) ? 'speed.warning.database' : 'speed.warning.file')
         await c?.stream?.return(0)
         queue.delete(path)
         cursors.delete(path)
@@ -317,7 +357,19 @@ export function createScanner() {
     }
     for (const [id, a] of ledger.agents) if (a.lastLineMs < ledger.cutoff) ledger.agents.delete(id)
     for (const [id, s] of sessions) if (s.agent.lastLineMs < ledger.cutoff) sessions.delete(id)
-    if (queue.size || pages) ledger.warnings.add('正在分批读取历史会话')
+    // 发现或文件回放中，尚不能确认完整来源。若队列只剩已识别的数据库，
+    // 分页或等候 SHM 都只保护各自的历史；队列仍保留，下一轮继续只读重试。
+    let replaying = !!pages
+    const pendingSources = new Set<string>()
+    if (!pages) {
+      for (const { path, source } of queue.values()) {
+        const db = paths && cursors.get(path)?.db
+        if (!db) { replaying = true; break }
+        pendingSources.add(source)
+        if (db.available) ledger.warnings.add('speed.warning.batching')
+      }
+    }
+    if (replaying) ledger.warnings.add('speed.warning.batching')
     const agents = [...ledger.agents.values()].filter(a => wants(options, a.source)).map(a => {
       const row = { ...a, effort: effort(a.effort) }
       if (row.lastLineMs < now - 300_000) {
@@ -330,7 +382,9 @@ export function createScanner() {
     const responses = [...ledger.changed.values()].filter(r => wants(options, r.source))
     ledger.changed.clear()
     return {
-      responses, agents,
+      // 移出快速轮询的历史游标可能已失效。沿用原有分页发现，不为判断空闲增加文件访问。
+      ...(paths && replaying ? { replaying: true } : pendingSources.size ? { pendingSources: [...pendingSources] } : {}),
+      responses, agents, readable: readable.size > 0 || !!previous?.size,
       quotas: ledger.quotas.filter(q => wants(options, q.source)), warnings: [...ledger.warnings],
     }
   }

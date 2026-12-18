@@ -30,12 +30,14 @@ import {
   type BeaconTracker
 } from './beacon.ts'
 import { clipText, isPluginKey, TEXT_LIMITS } from './bounds.ts'
+import { type Pairing, PAIRING_CHECK_MS } from './speed/identity.ts'
 import type { CommandResult, CommandRunner } from './cli.ts'
 import { MAC_FIGURES_MAX_AGE_MS, memoryElevated, memoryReasons, memorySummary, type HealthSettings, type MemoryRules } from './health.ts'
 import { HistoryRing } from './history.ts'
 import { beaconMemoryOf, beaconPoint, historyPointOf, mergeMachine } from './merge.ts'
 import { readProcessLog, type ProcessRecord } from './process-line.ts'
 import { largestProcess } from './processes.ts'
+import { t } from '../panel/i18n.mjs'
 import type { BeaconRecord, DiagnosticsSample, FleetMode, LocalSample, LostReading, MacMemory, MachineState, TopProcess } from './model.ts'
 import {
   findPluginKeys,
@@ -44,7 +46,9 @@ import {
   parseEnvironments,
   parseLocalHostName,
   parseLogs,
+  parseOrcaStatus,
   type Envelope,
+  type EnvironmentEntry,
   type RemotePluginInfo
 } from './parse.ts'
 
@@ -58,6 +62,13 @@ export const PLUGIN_LIST_INTERVAL_MS = 5 * 60_000
 export const BASIC_PLUGIN_RECHECK_MS = 30_000
 /** How often the name Orca shows for this computer (`orca host list`) is re-read. */
 export const LOCAL_NAME_INTERVAL_MS = 30 * 60_000
+/** How often, while a panel is open, each machine that answers is asked which version of Orca it
+ *  runs (`orca status`). That changes only when Orca restarts there; one that comes back from
+ *  offline is asked again at once. */
+export const ORCA_VERSION_INTERVAL_MS = 5 * 60_000
+/** The first wait before asking again after a failed `orca status`, doubling with each failure up
+ *  to ORCA_VERSION_INTERVAL_MS: the version is only shown, so it need not be hurried. */
+export const ORCA_VERSION_RETRY_MS = 60_000
 const LOCAL_NAME_RETRY_MS = 5 * 60_000
 /** With a fresh beacon, diagnostics (memory, workspaces) are read at most this often while fast. */
 export const FULL_TIER_DIAG_MIN_MS = 15_000
@@ -124,6 +135,9 @@ export type PollerDeps = {
   /** True while slow-mode results would go unused (background monitoring off, or no status bar):
    *  no CLI calls then until a panel heartbeats. */
   idleWhenSlow?: () => boolean
+  /** 已授权的采集不依赖侧栏。只让指定设备的诊断和既有的日志接收继续运行。 */
+  speedDirect?: (key?: string) => boolean
+  speedLogs?: () => boolean
   onChange?: () => void
   /** One new reading of a machine's memory: a sample of this computer, a beacon not judged
    *  before, or a diagnostics answer that its memory comes from. Each is handed on once; re-merges
@@ -149,14 +163,19 @@ export type RemoteProcessLine = {
   largest: TopProcess | null
 }
 
-type Feed = 'diag' | 'keys' | 'beacon'
+type Feed = 'diag' | 'keys' | 'beacon' | 'status'
 type Lane = 'main' | 'probe'
+
+/** The memory reading each lost reading was summed up from, so its summary can be said again
+ *  in another language. */
+const LOST_MEMORY = new WeakMap<LostReading, NonNullable<MachineState['memory']>>()
 
 type Slot = {
   id: string
   name: string
   kind: 'local' | 'remote'
   runtimeId: string | null
+  pairing?: string
   busy: boolean
   /** When the call it is busy with started. */
   callStartedAt: number | null
@@ -226,6 +245,11 @@ type Slot = {
   /** The process using the most memory, last known from its lines, and when its figure was read
    *  (local clock): kept while it publishes no newer line with memory figures. */
   lastLargest: { largest: TopProcess; at: number } | null
+  /** The version of Orca it runs, last known (`orca status`): kept through a failed read and while
+   *  it is offline. Null before the first answer that names one. */
+  orcaVersion: string | null
+  /** `orca status` reads in a row that failed, for their back-off. */
+  statusFailures: number
 }
 
 export type MachineEntry = { state: MachineState; history: HistoryRing }
@@ -242,7 +266,7 @@ export class FleetPoller {
   private settings: PollerSettings
   private readonly slots = new Map<string, Slot>()
   private readonly running: Record<Lane, number> = { main: 0, probe: 0 }
-  private envBusy = false
+  private envRead: Promise<EnvironmentEntry[]> | null = null
   private envDue = 0
   private envError: string | null = null
   private nameBusy = false
@@ -267,7 +291,12 @@ export class FleetPoller {
   // --- public surface -------------------------------------------------------------------------
 
   mode(now = this.deps.now()): FleetMode {
-    return now - this.heartbeatAt <= FAST_LINGER_MS ? 'fast' : 'slow'
+    return now - Math.max(this.heartbeatAt, this.speedHeartbeatAt) <= FAST_LINGER_MS ? 'fast' : 'slow'
+  }
+
+  /** 独立速度页的心跳可以加快日志接收，但不等于打开了 Fleet 面板。 */
+  fleetVisible(): boolean {
+    return this.deps.now() - this.heartbeatAt <= FAST_LINGER_MS
   }
 
   intervalMs(now = this.deps.now()): number {
@@ -280,7 +309,7 @@ export class FleetPoller {
     const wasFast = this.mode(now) === 'fast'
     const openingSpeed = speed && now - this.speedHeartbeatAt > FAST_LINGER_MS
     if (speed) this.speedHeartbeatAt = now
-    this.heartbeatAt = now
+    else this.heartbeatAt = now
     if (openingSpeed && wasFast) {
       for (const slot of this.slots.values()) {
         if (slot.failures === 0 && slot.logFailures === 0) slot.due.beacon = Math.min(slot.due.beacon, now)
@@ -339,6 +368,18 @@ export class FleetPoller {
     const list = [...this.slots.values()]
     list.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'local' ? -1 : 1))
     return list.map((slot) => ({ state: slot.state, history: slot.history }))
+  }
+
+  pairings(): Pairing[] {
+    const now = this.deps.now()
+    const targets: Pairing[] = []
+    for (const slot of this.slots.values()) {
+      if (!slot.pairing || !slot.runtimeId) continue
+      targets.push({ id: slot.id, key: slot.pairing, runtimeId: slot.runtimeId,
+        online: this.envError === null && slot.state.online && slot.offsetMs !== null && slot.diag?.runtimeId === slot.runtimeId,
+        remoteNow: now + (slot.offsetMs ?? 0) })
+    }
+    return targets
   }
 
   inFlight(): number {
@@ -403,23 +444,27 @@ export class FleetPoller {
     this.lastTickAt = now
     for (const slot of [...this.slots.values()]) this.reassessBeacon(slot, now)
     const fast = this.mode(now) === 'fast'
-    if (!fast && this.deps.idleWhenSlow?.()) return
-    if (!this.envBusy && now >= this.envDue && this.hasRoom('main')) {
-      void this.refreshEnvironments()
+    const paused = !fast && this.deps.idleWhenSlow?.()
+    const directOnly = paused && !this.deps.speedLogs?.()
+    if (directOnly && !this.deps.speedDirect?.()) return
+    if (!this.envRead && now >= this.envDue && this.hasRoom('main')) {
+      void this.refreshPairings()
     }
     const due: { slot: Slot; feed: Feed; at: number }[] = []
     for (const slot of this.slots.values()) {
-      if (slot.busy) continue
-      const feed = this.nextFeed(slot, now)
+      if (slot.busy || (paused && slot.kind === 'local')) continue
+      if (directOnly && (this.envError !== null || !this.deps.speedDirect?.(slot.pairing ?? ''))) continue
+      const feed = directOnly ? (slot.due.diag <= now ? 'diag' : null) : this.nextFeed(slot, now)
       if (feed) due.push({ slot, feed, at: this.dueOf(slot, feed, now) })
     }
-    due.sort((a, b) => a.at - b.at)
+    // Readings first, oldest first; a machine's Orca version after every reading due.
+    due.sort((a, b) => Number(a.feed === 'status') - Number(b.feed === 'status') || a.at - b.at)
     for (const { slot, feed, at } of due) {
       const lane = this.laneOf(slot, feed)
       if (this.hasRoom(lane)) void this.startFeed(slot, feed, at, lane)
     }
     // Readings first; the display name can wait for a free slot.
-    if (!this.nameBusy && now >= this.nameDue && this.hasRoom('main')) {
+    if (!paused && !this.nameBusy && now >= this.nameDue && this.hasRoom('main')) {
       void this.refreshLocalName()
     }
   }
@@ -434,6 +479,7 @@ export class FleetPoller {
     if (slot.status !== 'online' || slot.failures > 0 || slot.callFailed) return 'probe'
     if (feed === 'keys' && slot.keyFailures > 0) return 'probe'
     if (feed === 'beacon' && slot.logFailures > 0) return 'probe'
+    if (feed === 'status' && slot.statusFailures > 0) return 'probe'
     return 'main'
   }
 
@@ -456,6 +502,9 @@ export class FleetPoller {
       const at = this.dueOf(slot, feed, now)
       if (at <= now && (best === null || at < this.dueOf(slot, best, now))) best = feed
     }
+    // Its Orca version is only shown, so it is read only while a panel is open, and only when no
+    // reading of the machine is due, however long it has waited.
+    if (best === null && this.mode(now) === 'fast' && (slot.kind === 'local' || slot.status === 'online') && slot.due.status <= now) return 'status'
     return best
   }
 
@@ -478,7 +527,7 @@ export class FleetPoller {
 
   private beaconInterval(slot: Slot, now: number): number {
     const interval = this.intervalMs(now)
-    if (now - this.speedHeartbeatAt <= FAST_LINGER_MS) return Math.min(interval, BEACON_INTERVAL_MS)
+    if (this.deps.speedLogs?.() || now - this.speedHeartbeatAt <= FAST_LINGER_MS) return Math.min(interval, BEACON_INTERVAL_MS)
     return this.mode(now) === 'slow' && this.alertFeed(slot) === 'beacon' ? Math.min(interval, ALERT_READ_MS) : interval
   }
 
@@ -512,35 +561,45 @@ export class FleetPoller {
     return memoryReasons(memory, this.settings.health, this.settings.memoryRules).level
   }
 
-  private async callCli(args: string[]): Promise<{ result: CommandResult; envelope: Envelope }> {
-    const result = await this.deps.run(args, { timeoutMs: this.deps.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS })
+  private async callCli(args: string[], timeoutMs = this.deps.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS): Promise<{ result: CommandResult; envelope: Envelope }> {
+    const result = await this.deps.run(args, { timeoutMs })
     let envelope: Envelope
     if (result.spawnError) {
       envelope = { ok: false, code: 'spawn_failed', message: clipText(result.spawnError, TEXT_LIMITS.message) }
     } else if (result.timedOut) {
-      envelope = { ok: false, code: 'timeout', message: `orca ${args[0]} ${args[1] ?? ''} 超时` }
+      envelope = { ok: false, code: 'timeout', message: t('cli.timedOut', { command: `orca ${args[0]} ${args[1] ?? ''}` }) }
     } else if (result.truncated) {
-      envelope = { ok: false, code: 'too_large', message: 'Orca CLI 输出超出上限' }
+      envelope = { ok: false, code: 'too_large', message: t('cli.tooLarge') }
     } else {
       envelope = parseEnvelope(result.stdout, result.stderr)
     }
     return { result, envelope }
   }
 
-  private async refreshEnvironments(): Promise<void> {
-    this.envBusy = true
+  /** 直采续租与 Fleet 共用进行中的查询，不使用慢轮询的缓存身份。 */
+  refreshPairings(): Promise<EnvironmentEntry[]> {
+    return this.envRead ??= this.refreshEnvironments()
+  }
+
+  private async refreshEnvironments(): Promise<EnvironmentEntry[]> {
     this.running.main += 1
     try {
-      const { envelope } = await this.callCli(['environment', 'list', '--json'])
-      if (this.stopped) return
+      const started = this.deps.now()
+      const timeout = this.deps.speedDirect?.() ? PAIRING_CHECK_MS : undefined
+      const { result, envelope } = await this.callCli(['environment', 'list', '--json'], timeout)
+      if (this.stopped) return []
       const done = this.deps.now()
-      if (!envelope.ok) {
-        this.deps.log?.(`environment list failed: ${envelope.code}: ${envelope.message}`)
-        const changed = this.envError !== envelope.message
-        this.envError = envelope.message
-        this.envDue = done + this.intervalMs(done)
+      const direct = this.deps.speedDirect?.()
+      const stale = direct && done - started > PAIRING_CHECK_MS
+      if (!envelope.ok || result.code !== 0 || stale) {
+        const error = !envelope.ok ? envelope : stale ? { code: 'timeout', message: t('cli.timedOut', { command: 'orca environment list' }) }
+          : { code: 'exit', message: t('cli.reportedError') }
+        this.deps.log?.(`environment list failed: ${error.code}: ${error.message}`)
+        const changed = this.envError !== error.message
+        this.envError = error.message
+        this.envDue = done + Math.min(this.intervalMs(done), direct ? 30_000 : Infinity)
         if (changed) this.changed()
-        return
+        return []
       }
       this.envError = null
       const list = parseEnvironments(envelope, this.localRuntimeId)
@@ -550,17 +609,20 @@ export class FleetPoller {
       }
       for (const entry of list) {
         const slot = this.slots.get(entry.id)
-        if (slot) {
+        if (slot && slot.pairing === entry.pairing) {
           slot.name = entry.name
           slot.runtimeId = entry.runtimeId
         } else {
-          this.slots.set(entry.id, this.newSlot(entry.id, entry.name, 'remote', entry.runtimeId))
+          const next = this.newSlot(entry.id, entry.name, 'remote', entry.runtimeId)
+          next.pairing = entry.pairing
+          this.slots.set(entry.id, next)
         }
       }
       this.envDue = done + (this.mode(done) === 'fast' ? 30_000 : Math.max(60_000, this.settings.slowIntervalMs))
       this.changed()
+      return list
     } finally {
-      this.envBusy = false
+      this.envRead = null
       this.finishJob('main')
     }
   }
@@ -594,6 +656,7 @@ export class FleetPoller {
     try {
       if (feed === 'diag') await this.readDiagnostics(slot, dueAt)
       else if (feed === 'keys') await this.readPluginKeys(slot)
+      else if (feed === 'status') await this.readOrcaStatus(slot)
       else await this.readBeacon(slot, dueAt)
     } catch (error) {
       this.deps.log?.(`poll ${feed} failed: ${error instanceof Error ? error.message : String(error)}`)
@@ -617,7 +680,7 @@ export class FleetPoller {
   private settleLost(slot: Slot, feed: Feed): void {
     const before = slot.lostPending
     if (!before) return
-    if (slot.lost || slot.beaconFresh || !this.slots.has(slot.id) || this.stopped) {
+    if (slot.lost || slot.beaconFresh || this.slots.get(slot.id) !== slot || this.stopped) {
       slot.lostPending = null
       return
     }
@@ -661,7 +724,7 @@ export class FleetPoller {
     const args = ['diagnostics', 'memory', '--json']
     if (slot.kind === 'remote') args.push('--environment', slot.id)
     const { result, envelope } = await this.callCli(args)
-    if (this.stopped || !this.slots.has(slot.id)) return
+    if (this.stopped || this.slots.get(slot.id) !== slot) return
     const now = this.deps.now()
     const sample = parseDiagnostics(envelope)
     if (slot.kind === 'remote') slot.latencyMs = result.durationMs
@@ -669,7 +732,7 @@ export class FleetPoller {
       const before = slot.state
       slot.failures += 1
       slot.callFailed = true
-      slot.error = envelope.ok ? '诊断响应异常' : envelope.message
+      slot.error = envelope.ok ? t('cli.unexpectedAnswer') : envelope.message
       if (slot.kind === 'remote') {
         // One missed read keeps the last data; a second, or never having connected, is offline.
         if (slot.failures >= 2 || slot.status !== 'online') {
@@ -719,6 +782,8 @@ export class FleetPoller {
     if (wasOffline && slot.kind === 'remote') {
       slot.due.keys = Math.min(slot.due.keys, now)
       slot.due.beacon = Math.min(slot.due.beacon, now)
+      // Back from offline: Orca may have been updated and restarted there meanwhile.
+      slot.due.status = Math.min(slot.due.status, now)
     }
     slot.due.diag = nextDue(dueAt, this.diagInterval(slot, now), now)
     // A machine marked lost whose memory comes from Orca is back; one that reports its own Mac
@@ -739,7 +804,7 @@ export class FleetPoller {
 
   private async readPluginKeys(slot: Slot): Promise<void> {
     const { envelope } = await this.callCli(['plugin', 'list', '--environment', slot.id, '--json'])
-    if (this.stopped || !this.slots.has(slot.id)) return
+    if (this.stopped || this.slots.get(slot.id) !== slot) return
     const now = this.deps.now()
     slot.keysReadAt = now
     const info = findPluginKeys(envelope, this.deps.pluginId)
@@ -773,6 +838,29 @@ export class FleetPoller {
     this.changed()
   }
 
+  /** Which version of Orca the machine runs. A failed read keeps the last version known and is
+   *  tried again later and later, in the probe lane; it never counts against the machine, whose
+   *  diagnostics say whether it answers. */
+  private async readOrcaStatus(slot: Slot): Promise<void> {
+    const args = ['status', '--json']
+    if (slot.kind === 'remote') args.push('--environment', slot.id)
+    const { envelope } = await this.callCli(args)
+    if (this.stopped || this.slots.get(slot.id) !== slot) return
+    const now = this.deps.now()
+    const status = parseOrcaStatus(envelope)
+    if (!status) {
+      slot.statusFailures += 1
+      slot.due.status = now + Math.min(ORCA_VERSION_INTERVAL_MS, ORCA_VERSION_RETRY_MS * 2 ** (slot.statusFailures - 1))
+      return
+    }
+    slot.statusFailures = 0
+    slot.due.status = now + ORCA_VERSION_INTERVAL_MS
+    if (status.version === slot.orcaVersion) return
+    slot.orcaVersion = status.version
+    this.remerge(slot, false)
+    this.changed()
+  }
+
   private async readBeacon(slot: Slot, dueAt: number): Promise<void> {
     const keys = slot.plugin?.keys ?? []
     if (keys.length === 0) return
@@ -783,7 +871,7 @@ export class FleetPoller {
       return
     }
     const { result, envelope } = await this.callCli(['plugin', 'logs', key, '--environment', slot.id, '--json'])
-    if (this.stopped || !this.slots.has(slot.id)) return
+    if (this.stopped || this.slots.get(slot.id) !== slot) return
     const now = this.deps.now()
     slot.due.beacon = nextDue(dueAt, this.beaconInterval(slot, now), now)
     const logs = parseLogs(envelope)
@@ -969,7 +1057,8 @@ export class FleetPoller {
   private noteLost(slot: Slot, how: LostReading['how'], before: MachineState, now: number): void {
     if (slot.kind !== 'remote') return
     if (slot.lost) {
-      if (how === 'unanswered' && slot.lost.how === 'stale') slot.lost = { ...slot.lost, how }
+      // In place: LOST_MEMORY is keyed by this object, so a copy would stop following the language.
+      if (how === 'unanswered' && slot.lost.how === 'stale') slot.lost.how = how
       return
     }
     if (!before.online || !before.memory) return
@@ -988,6 +1077,7 @@ export class FleetPoller {
     if (!memoryElevated(memory, this.settings.health, this.settings.memoryRules)) return
     const lastReadingAt = fromBeacon && slot.offsetMs !== null ? Math.min(now, slot.latest!.t - slot.offsetMs) : (slot.diagAt ?? before.lastSeenAt)
     slot.lost = { how, since: now, lastReadingAt, level: level ?? 'ok', summary: memorySummary(memory) }
+    LOST_MEMORY.set(slot.lost, memory)
     slot.lostDiagSince = null
     this.deps.onMemoryLost?.({ id: slot.id, name: slot.name, ...slot.lost })
   }
@@ -1096,7 +1186,7 @@ export class FleetPoller {
       busy: false,
       callStartedAt: null,
       callFailed: false,
-      due: { diag: now, keys: now, beacon: now },
+      due: { diag: now, keys: now, beacon: now, status: now },
       failures: 0,
       status: kind === 'local' ? 'online' : 'connecting',
       lastSeenAt: null,
@@ -1135,7 +1225,9 @@ export class FleetPoller {
       watch: false,
       diagFed: null,
       processes: null,
-      lastLargest: null
+      lastLargest: null,
+      orcaVersion: null,
+      statusFailures: 0
     }
     this.remerge(slot, false)
     return slot
@@ -1143,6 +1235,9 @@ export class FleetPoller {
 
   private remerge(slot: Slot, addPoint: boolean): void {
     const now = this.deps.now()
+    // Its last reading in words, in the language now in use (the person may have changed it).
+    const lostMemory = slot.lost ? LOST_MEMORY.get(slot.lost) : undefined
+    if (slot.lost && lostMemory) slot.lost.summary = memorySummary(lostMemory)
     const local = slot.kind === 'local' ? this.deps.localSample() : null
     let pointAt: number | null = null
     if (slot.kind === 'local') {
@@ -1187,7 +1282,8 @@ export class FleetPoller {
       memoryRules: this.settings.memoryRules,
       platform: slot.kind === 'local' ? (this.deps.localPlatform ?? null) : null,
       processLine: slot.kind === 'local' ? this.localProcessList() : slot.processes ? { takenAt: slot.processes.takenAt } : null,
-      lastLargest: slot.kind === 'local' ? (this.localProcessesNow()?.lastLargest ?? null) : slot.lastLargest
+      lastLargest: slot.kind === 'local' ? (this.localProcessesNow()?.lastLargest ?? null) : slot.lastLargest,
+      orcaVersion: slot.orcaVersion
     })
     // Watch mode follows the last reading; offline, it keeps what it was.
     if (slot.state.online) slot.watch = this.elevated(slot.state)

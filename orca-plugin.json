@@ -4,42 +4,46 @@
   "execution": "trusted-worker",
   "id": "fleet-monitor",
   "name": "Fleet Monitor（简中）",
-  "version": "1.5.3",
-  "description": "在 Orca 侧栏查看本机和已配对设备的 CPU、内存、网卡与进程。在设备概览查看 Agent Speed 实时速度和今日用量，打开 Agent 速度面板查看详情和历史。",
-  "author": { "name": "mswdev" },
-  "repository": "https://github.com/mswdev/orca-fleet-monitor",
+  "version": "1.6.2",
+  "description": "在 Orca 侧栏查看本机和配对设备的资源占用、Agent 生成速度与活跃请求。支持设备趋势、概览卡片排序、用量历史和独立速度状态栏。Agent Speed 采集需手动开启。",
+  "author": {
+    "name": "mswdev"
+  },
+  "repository": "https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese",
   "license": "MIT",
   "icon": "media/icon.png",
   "cover": {
     "path": "media/cover.png",
-    "alt": "英文原版深色主题：五台示例设备的状态、CPU 和内存，以及一台设备的图表与各核心负载。"
+    "alt": "Fleet Monitor in the dark theme: five sample machines with health, CPU and memory, beside one machine's charts and per-core load."
   },
   "screenshots": [
     {
       "path": "media/screenshot-light.png",
-      "alt": "五台示例设备的状态、CPU 和内存，以及一台资源紧张设备的标签页、图表、各核心负载和内存占用最高的进程。",
-      "caption": "设备概览与详情（英文原版）",
+      "alt": "Five sample machines with health, CPU and memory, beside one strained machine's detail: its tabs, charts, per-core load and the process using the most memory.",
+      "caption": "The overview and a machine's detail",
       "theme": "light"
     },
     {
       "path": "media/screenshot-dark.png",
-      "alt": "深色主题下的设备概览与详情。",
-      "caption": "设备概览与详情（英文原版）",
+      "alt": "The same overview and machine detail in the dark theme.",
+      "caption": "The overview and a machine's detail",
       "theme": "dark"
     },
     {
       "path": "media/screenshot-basic.png",
-      "alt": "基础模式下的 CPU 估算值和安装命令，以及离线设备的上次读数。",
-      "caption": "基础模式与离线状态（英文原版）"
+      "alt": "A basic machine with its CPU estimate labelled and the command that installs Fleet Monitor there, beside an offline machine's last readings.",
+      "caption": "A machine with nothing installed, and one that is offline"
     },
     {
       "path": "media/screenshot-activity.png",
-      "alt": "本机的网络、GPU、电池、两块磁盘和进程，以及已配对 Mac 的读数、三块磁盘和 60 个活跃进程。",
-      "caption": "活动：网络、GPU、电池、磁盘和进程（英文原版）",
+      "alt": "This computer's network, GPU, battery and two named disks above its processes, beside a paired Mac's readings, three named disks and 60 busiest processes.",
+      "caption": "Activity: network, GPU, battery, every disk by name, and processes",
       "theme": "dark"
     }
   ],
-  "engines": { "orca": ">=1.4.248" },
+  "engines": {
+    "orca": ">=1.4.248"
+  },
   "pluginApi": 1,
   "main": "src/worker.ts",
   "contributes": {
@@ -62,27 +66,73 @@
     "commands": [
       {
         "id": "fleet.show",
-        "title": "打开 Fleet Monitor"
+        "title": "Show Fleet Monitor"
+      },
+      {
+        "id": "speed.show",
+        "title": "Agent 速度"
       },
       {
         "id": "fleet.testAlert",
-        "title": "Fleet Monitor：发送测试提醒"
+        "title": "Fleet Monitor: Send a test alert"
       }
     ],
     "statusBarItems": [
       {
         "id": "fleet",
-        "text": "设备监控",
+        "text": "Fleet",
         "icon": "gauge",
-        "tooltip": "Fleet Monitor（设备监控）",
+        "tooltip": "Fleet Monitor",
         "command": "fleet.show"
+      },
+      {
+        "id": "agent-speed",
+        "text": "– tok/s",
+        "icon": "zap",
+        "tooltip": "Agent Speed",
+        "command": "speed.show"
       }
     ],
     "settings": [
       {
+        "key": "language",
+        "title": "Language",
+        "description": "The language of the Fleet Monitor panel, its status bar item and its alerts. Follow Orca uses Orca's own language, or English where Fleet Monitor has no translation for it.",
+        "type": "string",
+        "enum": [
+          "auto",
+          "en",
+          "zh-CN",
+          "zh-Hant",
+          "ko",
+          "ja",
+          "es",
+          "fr",
+          "pt",
+          "ru",
+          "tr",
+          "de"
+        ],
+        "enumLabels": [
+          "Follow Orca",
+          "English",
+          "简体中文",
+          "繁體中文",
+          "한국어",
+          "日本語",
+          "Español",
+          "Français",
+          "Português",
+          "Русский",
+          "Türkçe",
+          "Deutsch"
+        ],
+        "default": "auto"
+      },
+      {
         "key": "fastIntervalSeconds",
-        "title": "前台刷新间隔（秒）",
-        "description": "打开 Fleet Monitor 面板时，按此间隔读取设备数据。",
+        "title": "Fast interval (seconds)",
+        "description": "How often machines are read while a Fleet Monitor panel is open.",
         "type": "integer",
         "default": 5,
         "minimum": 2,
@@ -90,8 +140,8 @@
       },
       {
         "key": "slowIntervalSeconds",
-        "title": "后台刷新间隔（秒）",
-        "description": "开启后台监控且未打开面板时，按此间隔读取设备数据并更新状态栏。",
+        "title": "Slow interval (seconds)",
+        "description": "How often machines are read for the status bar while no panel is open, when background monitoring is on.",
         "type": "integer",
         "default": 60,
         "minimum": 15,
@@ -99,7 +149,7 @@
       },
       {
         "key": "cpuBusyPercent",
-        "title": "CPU 繁忙阈值（%）",
+        "title": "CPU busy at (%)",
         "type": "integer",
         "default": 70,
         "minimum": 1,
@@ -107,7 +157,7 @@
       },
       {
         "key": "cpuStrainedPercent",
-        "title": "CPU 紧张阈值（%）",
+        "title": "CPU strained at (%)",
         "type": "integer",
         "default": 85,
         "minimum": 1,
@@ -115,7 +165,7 @@
       },
       {
         "key": "cpuCriticalPercent",
-        "title": "CPU 危急阈值（%）",
+        "title": "CPU critical at (%)",
         "type": "integer",
         "default": 95,
         "minimum": 1,
@@ -123,7 +173,7 @@
       },
       {
         "key": "memoryBusyPercent",
-        "title": "内存繁忙阈值（%）",
+        "title": "Memory busy at (%)",
         "type": "integer",
         "default": 75,
         "minimum": 1,
@@ -131,7 +181,7 @@
       },
       {
         "key": "memoryStrainedPercent",
-        "title": "内存紧张阈值（%）",
+        "title": "Memory strained at (%)",
         "type": "integer",
         "default": 88,
         "minimum": 1,
@@ -139,7 +189,7 @@
       },
       {
         "key": "memoryCriticalPercent",
-        "title": "内存危急阈值（%）",
+        "title": "Memory critical at (%)",
         "type": "integer",
         "default": 95,
         "minimum": 1,
@@ -147,8 +197,8 @@
       },
       {
         "key": "ramUsedBusyPercent",
-        "title": "RAM 占用繁忙阈值（%）",
-        "description": "适用于能报告实际 RAM 占用的 Mac（运行 Fleet Monitor 1.1 或更高版本）。按“活动监视器”的统计方式，达到此占用率即判为繁忙。",
+        "title": "RAM used busy at (%)",
+        "description": "For machines that report real RAM usage (Macs running Fleet Monitor 1.1 or later): RAM in use, as Activity Monitor counts it, at which the machine counts as busy.",
         "type": "integer",
         "default": 90,
         "minimum": 1,
@@ -156,81 +206,81 @@
       },
       {
         "key": "colorOk",
-        "title": "正常状态颜色",
-        "description": "浅色和深色主题下，处于“正常”状态的设备、读数和正常图表使用此颜色。可填十六进制色值（如 #0072b2）或英文颜色名（如 blue），留空使用默认绿色。",
+        "title": "OK colour",
+        "description": "The colour of machines and readings at OK, healthy charts included in the panel, in light and dark themes alike: a hex code such as #0072b2, or a colour name such as blue. Leave it empty for Fleet Monitor's own green.",
         "type": "string",
         "default": "",
         "maxLength": 32,
-        "placeholder": "默认绿色"
+        "placeholder": "Fleet Monitor's green"
       },
       {
         "key": "colorBusy",
-        "title": "繁忙状态颜色",
-        "description": "浅色和深色主题下，处于“繁忙”状态的设备、读数使用此颜色。可填十六进制色值（如 #0072b2）或英文颜色名（如 blue），留空使用默认黄色。",
+        "title": "Busy colour",
+        "description": "The colour of machines and readings at Busy in the panel, in light and dark themes alike: a hex code such as #0072b2, or a colour name such as blue. Leave it empty for Fleet Monitor's own yellow.",
         "type": "string",
         "default": "",
         "maxLength": 32,
-        "placeholder": "默认黄色"
+        "placeholder": "Fleet Monitor's yellow"
       },
       {
         "key": "colorStrained",
-        "title": "紧张状态颜色",
-        "description": "浅色和深色主题下，处于“紧张”状态的设备、读数使用此颜色。可填十六进制色值（如 #0072b2）或英文颜色名（如 blue），留空使用默认橙色。",
+        "title": "Strained colour",
+        "description": "The colour of machines and readings at Strained in the panel, in light and dark themes alike: a hex code such as #0072b2, or a colour name such as blue. Leave it empty for Fleet Monitor's own orange.",
         "type": "string",
         "default": "",
         "maxLength": 32,
-        "placeholder": "默认橙色"
+        "placeholder": "Fleet Monitor's orange"
       },
       {
         "key": "colorCritical",
-        "title": "危急状态颜色",
-        "description": "浅色和深色主题下，处于“危急”状态的设备、读数使用此颜色。可填十六进制色值（如 #0072b2）或英文颜色名（如 blue），留空使用默认红色。",
+        "title": "Critical colour",
+        "description": "The colour of machines and readings at Critical in the panel, in light and dark themes alike: a hex code such as #0072b2, or a colour name such as blue. Leave it empty for Fleet Monitor's own red.",
         "type": "string",
         "default": "",
         "maxLength": 32,
-        "placeholder": "默认红色"
+        "placeholder": "Fleet Monitor's red"
       },
       {
         "key": "fahrenheit",
-        "title": "使用华氏温度",
-        "description": "在“系统”中以 °F 显示 CPU 和 GPU 温度。关闭时使用 °C。",
+        "title": "Temperatures in Fahrenheit",
+        "description": "Show the CPU and GPU temperatures in a machine's System section in °F. Off, they are in °C.",
         "type": "boolean",
         "default": false
       },
       {
         "key": "starLink",
-        "title": "显示 GitHub 加星链接",
-        "description": "在面板底部显示“在 GitHub 上加星”链接。",
+        "title": "Show Star on GitHub",
+        "description": "Show the Star on GitHub link at the foot of the Fleet Monitor panel.",
         "type": "boolean",
         "default": true
       },
       {
         "key": "cliPath",
-        "title": "Orca CLI 路径",
-        "description": "留空时自动查找当前 Orca 自带的 CLI。",
+        "title": "Orca CLI path",
+        "description": "Leave empty to find the CLI that ships with this Orca.",
         "type": "string",
         "default": "",
         "maxLength": 1024,
-        "placeholder": "自动检测"
+        "placeholder": "Auto-detect"
       },
       {
         "key": "beacon",
-        "title": "发布本机读数",
-        "description": "每 5 秒向插件日志写入简要读数，让已配对的桌面端能查看本机各核心的 CPU 负载。约每 30 秒还会发布资源占用靠前的进程名，Mac 和 Linux 上还包括进程所属用户。",
+        "title": "Publish this machine's readings",
+        "description": "Write a short reading to this plugin's log every 5 seconds, so a paired desktop can show per-core CPU for this machine. It also publishes the names of that machine's top processes, with their owners on a Mac or Linux, about every 30 seconds.",
         "type": "boolean",
         "default": true
       },
       {
         "key": "backgroundMonitoring",
-        "title": "后台监控",
-        "description": "关闭面板后，以后台刷新间隔更新状态栏并监控已配对设备的内存。关闭此选项后，仅在本机打开面板时读取已配对设备并发送相关提醒。本机内存提醒和读数发布不受影响。",
+        "title": "Monitor in the background",
+        "description": "Read machines on the slow interval while no Fleet Monitor panel is open, to keep the status bar current and to send memory alerts for paired machines. Off, paired machines are read, and alert, only while a Fleet Monitor panel is open here; this computer still alerts. Turn it off on a machine that is there to publish its readings: it keeps publishing.",
         "type": "boolean",
         "default": true
       },
       {
         "key": "memoryAlerts",
-        "title": "内存不足提醒",
-        "description": "内存首次达到危急或连续两次达到紧张时发送桌面通知。持续危急时每 10 分钟提醒一次。设备在内存不足时失去响应也会通知。",
+        "title": "Alert when memory runs short",
+        "description": "Show a desktop notification when a machine's memory reaches critical (on its first reading) or strained (two readings in a row), with a reminder every 10 minutes while it stays critical, and when a machine stops answering while its memory is short.",
         "type": "boolean",
         "default": true
       },
@@ -244,7 +294,7 @@
       {
         "key": "speedShare",
         "title": "Agent 速度 · 向配对设备分享",
-        "description": "本机采集开启时，每约 5 秒把本机项目简称、模型、阶段、匿名标识、速率、额度及用量和费用日汇总写入插件日志。配对设备可读，关闭后旧记录仍会保留到日志轮换。与“发布本机读数”分开控制。",
+        "description": "采集时约每 5 秒向配对设备可读的插件日志写入本机项目简称、模型、阶段、推理强度、评分、标识摘要、额度、速率、计数、趋势、分来源用量、费用估算和日汇总。每条消息还可含近 5 分钟内结束的最多 32 条实测记录（来源、起止时间、输出量、去重指纹）。关闭后旧记录保留到日志轮换，与“发布本机读数”分开控制。",
         "type": "boolean",
         "default": false
       },
@@ -282,7 +332,7 @@
       {
         "key": "speedHistory",
         "title": "Agent 速度 · 在本机保留历史",
-        "description": "启用采集后长期保存按来源和设备划分的日汇总及本机响应指纹，不保存正文。Windows 优先使用 D:/Orca/data/fleet-monitor。关闭后不再读写，已有文件保留。",
+        "description": "启用采集后长期保存按来源和设备划分的日汇总及本机和单机直采响应的去重指纹，不保存正文。Windows 优先使用 D:/Orca/data/fleet-monitor。关闭后不再读写，已有文件保留。",
         "type": "boolean",
         "default": true
       },
@@ -291,7 +341,11 @@
         "title": "Agent 速度 · 曲线时长（分钟）",
         "type": "integer",
         "default": 5,
-        "enum": [1, 2, 5]
+        "enum": [
+          1,
+          2,
+          5
+        ]
       },
       {
         "key": "speedRedline",
@@ -328,5 +382,12 @@
       }
     ]
   },
-  "capabilities": [{ "kind": "settings:own" }, { "kind": "notifications:show" }]
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "notifications:show"
+    }
+  ]
 }

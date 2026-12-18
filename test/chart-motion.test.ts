@@ -198,12 +198,12 @@ describe('reading one minute', () => {
     v.handle.show('env-a')
     const hit = $(v.root, '[data-key="chart:cpu"] .fm-hit')!
     assert.equal(hit.getAttribute('role'), 'slider')
-    assert.equal(hit.getAttribute('aria-label'), 'CPU，按分钟查看')
+    assert.equal(hit.getAttribute('aria-label'), 'CPU, minute by minute')
     hit.dispatchEvent({ type: 'focus', target: hit })
-    assert.match(hit.getAttribute('aria-valuetext') ?? '', /^现在：90%，紧张$/, 'focus starts on the newest reading')
+    assert.match(hit.getAttribute('aria-valuetext') ?? '', /^Now: 90%, strained$/, 'focus starts on the newest reading')
     key(hit, 'ArrowLeft')
     key(hit, 'ArrowLeft')
-    assert.match(hit.getAttribute('aria-valuetext') ?? '', /^2分钟前：\d+%，(繁忙|紧张)，该分钟内 \d+–\d+%$/)
+    assert.match(hit.getAttribute('aria-valuetext') ?? '', /^2 min ago: \d+%, (busy|strained), \d+–\d+% that minute$/)
     assert.equal($(v.root, '[data-key="chart:cpu"] .fm-tip')?.hasAttribute('hidden'), false, 'the note is shown')
     const read = hit.getAttribute('aria-valuetext')
     // A redraw a few seconds on, with no new reading: the same minute, its same figures.
@@ -211,9 +211,9 @@ describe('reading one minute', () => {
     assert.equal($(v.root, '[data-key="chart:cpu"] .fm-hit'), hit, 'the same slider, not a new one')
     assert.equal(hit.getAttribute('aria-valuetext'), read, 'still on that minute')
     key(hit, 'Home')
-    assert.match(hit.getAttribute('aria-valuetext') ?? '', /^30分钟前/)
+    assert.match(hit.getAttribute('aria-valuetext') ?? '', /^30 min ago/)
     hit.dispatchEvent({ type: 'blur', target: hit })
-    assert.equal(hit.getAttribute('aria-valuetext'), '现在：90%，紧张', 'unfocused, the slider still has a value: the newest reading')
+    assert.equal(hit.getAttribute('aria-valuetext'), 'Now: 90%, strained', 'unfocused, the slider still has a value: the newest reading')
     assert.equal($(v.root, '[data-key="chart:cpu"] .fm-tip')?.hasAttribute('hidden'), true)
   })
 })
@@ -276,7 +276,7 @@ describe('what the review found', () => {
     v.handle.show('env-a')
     const hit = $(v.root, '[data-key="chart:cpu"] .fm-hit')!
     hit.dispatchEvent({ type: 'focus', target: hit })
-    assert.equal(hit.getAttribute('aria-valuetext'), '现在：95%，紧张')
+    assert.equal(hit.getAttribute('aria-valuetext'), 'Now: 95%, strained')
     assert.equal($(v.root, '[data-key="chart:cpu"] .fm-peak')!.style.getPropertyValue('border-color'), 'var(--fm-health-strained)')
   })
 
@@ -288,14 +288,14 @@ describe('what the review found', () => {
     const frames: (() => void)[] = []
     const charts = createCharts({ frame: (fn) => frames.push(fn), clock: () => 0, motion: () => true })
     charts.sync(dom.root as unknown as ParentNode)
-    assert.equal($(dom.root, 'svg.fm-spark')?.getAttribute('aria-label'), '最近 30 分钟网络上传峰值：2.0 MB/s')
+    assert.equal($(dom.root, 'svg.fm-spark')?.getAttribute('aria-label'), 'Network over the last 30 minutes: upload peaked at 2.0 MB/s')
     assert.notEqual(d(dom.root, '.fm-line--second'), 'M0 0', 'the upload line is drawn')
   })
 
   test('changing only the slider or the range band redraws the chart', () => {
     const charts = createCharts()
     const trend = { points: [{ key: 1, t: NOW - 90_000, v: 40, lo: 30, hi: 50 }, { key: 2, t: NOW - 30_000, v: 45, lo: 35, hi: 55 }], live: null, count: 6 }
-    const spec = { kind: 'detail' as const, frame: frameOf(trend, NOW, 30 * 60_000), rule: null, label: 'CPU', range: true, scrub: 'CPU，按分钟查看' }
+    const spec = { kind: 'detail' as const, frame: frameOf(trend, NOW, 30 * 60_000), rule: null, label: 'CPU', range: true, scrub: 'CPU, minute by minute' }
     const slot = chartSlot(spec, { 'data-key': 'chart:x' }) as unknown as FakeElement
     dom.root.append(slot)
     charts.sync(dom.root as unknown as ParentNode)
@@ -313,7 +313,7 @@ describe('what the review found', () => {
     const h = history(NOW)
     const rewritten = { ...h, cpu: h.cpu.map((x, i) => (i === 10 ? 100 : x)) }
     v.push(viewOf([local(), machine({ history: rewritten })], { seq: 2 }), NOW + 200)
-    assert.equal($(v.root, '[data-key="chart:cpu"] .fm-peak')?.textContent, '峰值 100')
+    assert.equal($(v.root, '[data-key="chart:cpu"] .fm-peak')?.textContent, 'peak 100')
   })
 
   test('the slider says how old a stale newest reading is, and keeps to the window', () => {
@@ -322,7 +322,7 @@ describe('what the review found', () => {
     v.handle.show('env-a')
     const hit = $(v.root, '[data-key="chart:cpu"] .fm-hit')!
     hit.dispatchEvent({ type: 'focus', target: hit })
-    assert.match(hit.getAttribute('aria-valuetext') ?? '', /^5分钟前：/)
+    assert.match(hit.getAttribute('aria-valuetext') ?? '', /^5 min ago: /)
     key(hit, 'Home')
     assert.ok(!/^3[1-9] min ago/.test(hit.getAttribute('aria-valuetext') ?? ''), 'never a point kept only to enter from the edge')
     assert.ok(Number.parseFloat($(v.root, '[data-key="chart:cpu"] .fm-xhair')!.style.getPropertyValue('left')) >= 0)
@@ -341,7 +341,7 @@ describe('what the review found', () => {
     v.handle.show('env-a')
     const hit = $(v.root, '[data-key="chart:cpu"] .fm-hit')!
     hit.dispatchEvent({ type: 'focus', target: hit })
-    assert.equal(hit.getAttribute('aria-valuetext'), '现在：95%，紧张')
+    assert.equal(hit.getAttribute('aria-valuetext'), 'Now: 95%, strained')
   })
 
   test('a screen change cut short does not clear the next one\'s direction', async () => {
@@ -400,7 +400,7 @@ describe('bands and colours follow what health judges', () => {
     const peak = $(v.root, '[data-key="chart:cpu"] .fm-peak')!
     assert.equal(peak.hasAttribute('hidden'), false)
     // The highest reading is the one before the newest: 91.7, ten seconds before the window's end.
-    assert.equal(peak.textContent, '峰值 92')
+    assert.equal(peak.textContent, 'peak 92')
     assert.equal(peak.style.getPropertyValue('left'), '99.44%')
   })
 })

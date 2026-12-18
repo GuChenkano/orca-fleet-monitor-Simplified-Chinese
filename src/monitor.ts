@@ -15,8 +15,10 @@ import { openOwnPanel, pluginKeyFromPath, SHOW_COMMAND_ID } from './open-panel.t
 import { isPluginKey } from './bounds.ts'
 import { FleetPoller, LOCAL_ID } from './poller.ts'
 import { readSettings, type FleetSettings } from './settings.ts'
+import { WorkerLanguage } from './language.ts'
 import { SpeedRuntime, type SpeedDeps } from './speed/runtime.ts'
-import { STATUS_BAR_ID, statusBarView, type StatusBarView } from './status-bar.ts'
+import { RemoteCollectors } from './speed/remote.ts'
+import { STATUS_BAR_ID, statusBarView, speedStatus, type StatusBarView } from './status-bar.ts'
 // src/protocol.ts types `fleet.*` requests and posts; tsconfig includes it, nothing imports it.
 
 export const PLUGIN_ID = 'fleet-monitor'
@@ -70,8 +72,11 @@ export type MonitorDeps = {
   star?: StarSource | null
   /** Wall clock, epoch ms (process tables carry wall times); Date.now when not given. */
   wall?: () => number
-  /** Supplied by the plugin entry point. Fleet-only tools never access agent logs. */
+  /** Agent Speed 采集依赖，仅插件入口注入。 */
   speed?: SpeedDeps
+  /** The operating system's locales, most preferred first, for when no panel has said Orca's
+   *  (src/language.ts osLocales). */
+  osLocales?: () => readonly string[]
 }
 
 /** A yes-or-no question that must not throw into a snapshot. */
@@ -126,6 +131,10 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
   let stopped = false
   const speed = deps.speed ? new SpeedRuntime(deps.speed, deps.wall ?? deps.now) : null
   void speed?.configure(initial)
+  // The status bar, alerts and health reasons are said in the panel's language: the setting, else
+  // Orca's own language as a panel last reported it, else the operating system's.
+  const language = new WorkerLanguage(deps.osLocales ?? (() => []))
+  language.apply(settings.language)
   let cli = deps.resolveCli(settings.cliPath)
   if (cli.error) logOnce('cli', cli.error)
   const platform = deps.platform ?? process.platform
@@ -144,9 +153,13 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
     ...(pluginKey ? { pluginKey } : {})
   })
   const runner = deps.createRunner(() => cli.path)
+  const collectors = speed && deps.speed?.grantFile
+    ? new RemoteCollectors(deps.speed.grantFile, runner.run, speed, deps.now, () => activePoller.refreshPairings()) : null
 
   // Status bar: debounced, skipped when unchanged, and given up on where there is none.
   let statusTimer: unknown = null
+  let sendingStatus = false
+  let fleetStatus: { remotesPaused: boolean; view: StatusBarView } | null = null
   let lastStatus: StatusBarView | null = null
   let unavailableSince: number | null = null
   let nextStatusRetryAt = 0
@@ -154,12 +167,20 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
   // Slow-mode reads only feed the status bar. With background monitoring off (a server that is
   // there to publish its beacon, say) or no status bar, they would go unused.
   const idleWhenSlow = (): boolean => !settings.backgroundMonitoring || headless()
+  const fleetPaused = (): boolean => !settings.backgroundMonitoring && !poller?.fleetVisible()
   const pushStatus = async (): Promise<void> => {
     statusTimer = null
-    if (!poller || (headless() && deps.now() < nextStatusRetryAt)) return
-    const remotesPaused = !settings.backgroundMonitoring && poller.mode() === 'slow'
-    const view = statusBarView(poller.entries().map((e) => e.state), { remotesPaused })
-    if (lastStatus && JSON.stringify(lastStatus) === JSON.stringify(view)) return
+    if (stopped || !poller || (headless() && deps.now() < nextStatusRetryAt)) return
+    // 扫描完成与机器状态的定时器可能同拍；宿主尚未应答时合并到下次更新，避免重复或乱序。
+    if (sendingStatus) return scheduleStatus()
+    const remotesPaused = fleetPaused()
+    // 速率变动不重排设备、不重建整组提示；收起面板暂停远端时仍须更新统计范围。
+    if (fleetStatus?.remotesPaused !== remotesPaused) {
+      fleetStatus = { remotesPaused, view: statusBarView(poller.entries().map((e) => e.state), { remotesPaused }) }
+    }
+    const view = fleetStatus.view
+    if (lastStatus && lastStatus.text === view.text && lastStatus.tone === view.tone && lastStatus.tooltip === view.tooltip) return
+    sendingStatus = true
     try {
       await orca.host.call('statusBar.update', { id: STATUS_BAR_ID, ...view })
       lastStatus = view
@@ -172,9 +193,49 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
       } else {
         logOnce('status', `status bar update failed: ${String(code ?? error)}`)
       }
+    } finally {
+      sendingStatus = false
+    }
+  }
+  let lastSpeed: ReturnType<typeof speedStatus> | undefined
+  let sendingSpeed = false
+  let speedQueued = false
+  let hideRetry: unknown = null
+  let hideDelay = TICK_MS
+  const pushSpeed = async (): Promise<void> => {
+    if (!speed || stopped || !poller) return
+    if (sendingSpeed) { speedQueued = true; return }
+    if (hideRetry !== null) {
+      deps.clearTimeout(hideRetry)
+      hideRetry = null
+    }
+    if (speed.settings.enabled && headless() && deps.now() < nextStatusRetryAt) return
+    const total = speed.settings.enabled ? speed.total(poller.entries(), deps.now()) : null
+    const item = speedStatus(total, speed.settings.enabled)
+    if (lastSpeed?.text === item.text && lastSpeed.visible === item.visible && lastSpeed.tooltip === item.tooltip) return
+    sendingSpeed = true
+    try {
+      await orca.host.call('statusBar.update', item)
+      lastSpeed = item
+      hideDelay = TICK_MS
+    } catch {
+      lastSpeed = undefined
+      // 关闭后采样时钟不再推送；单独退避重试，重新启用或停用插件时取消。
+      if (!stopped && !item.visible && !speedQueued) {
+        hideRetry = deps.setTimeout(() => { hideRetry = null; void pushSpeed() }, hideDelay)
+        hideDelay = Math.min(HEADLESS_RETRY_MS, 2 * hideDelay)
+      }
+      logOnce('speedStatus', '独立速率状态栏暂不可用')
+    } finally {
+      sendingSpeed = false
+      if (speedQueued) {
+        speedQueued = false
+        void pushSpeed()
+      }
     }
   }
   const scheduleStatus = (): void => {
+    fleetStatus = null
     if (statusTimer === null) statusTimer = deps.setTimeout(() => void pushStatus(), STATUS_BAR_DEBOUNCE_MS)
   }
 
@@ -266,7 +327,7 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
     poller?.onLocalProcesses()
   }
   let bridge: PanelBridge | null = null
-  const activePoller = new FleetPoller(
+  const activePoller: FleetPoller = new FleetPoller(
     {
       run: runner.run,
       now: deps.now,
@@ -276,15 +337,20 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
       pluginId: PLUGIN_ID,
       localProcesses: () => (localListAt === null && !localLargest ? null : { takenAt: localListAt, lastLargest: localLargest }),
       idleWhenSlow,
+      speedDirect: key => !!collectors?.enabled(key),
+      speedLogs: () => !!speed?.paired,
       onChange: () => {
+        if (!stopped && poller) collectors?.tick(poller.pairings())
         bridge?.notify()
         scheduleStatus()
       },
       onMemoryReading: (reading) => {
+        if (reading.id !== LOCAL_ID && fleetPaused()) return
         const notice = alerts.observe(reading)
         if (notice) void showAlert(notice)
       },
       onMemoryLost: (event) => {
+        if (event.id !== LOCAL_ID && fleetPaused()) return
         const notice = alerts.stopped(event)
         if (notice) void showAlert(notice)
       },
@@ -308,13 +374,30 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
   })
   const activeBridge = bridge
 
+  /** A language change says the status bar again at once; health reasons follow on the next
+   *  reading of each machine. */
+  const languageChanged = (): void => {
+    // The CLI's problem, if any, is said in the new language too.
+    cli = deps.resolveCli(settings.cliPath)
+    lastStatus = null
+    // Every machine judged again, so its health reasons are in the new language at once.
+    activePoller.updateSettings(settings)
+    scheduleStatus()
+  }
+  /** Orca's language, as a panel reports it with its requests. */
+  const noteLocale = (input: unknown): void => {
+    const locale = input && typeof input === 'object' ? (input as { locale?: unknown }).locale : undefined
+    if (language.noteOrca(locale, settings.language)) languageChanged()
+  }
   const disposables: { dispose(): void }[] = []
   disposables.push(
-    orca.panels.handle('fleet.snapshot', () => {
+    orca.panels.handle('fleet.snapshot', (input) => {
+      noteLocale(input)
       activePoller.heartbeat()
       return activeBridge.snapshot()
     }),
-    orca.panels.handle('fleet.heartbeat', () => {
+    orca.panels.handle('fleet.heartbeat', (input) => {
+      noteLocale(input)
       activePoller.heartbeat()
       return { ok: true as const, mode: activePoller.mode(), seq: activeBridge.currentSeq }
     }),
@@ -354,25 +437,47 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
     const raw = await orca.settings.get().catch(() => ({}))
     if (stopped) return
     void speed?.configure(raw)
+    collectors?.tick(activePoller.pairings())
+    void pushSpeed()
     const next = readSettings(raw)
     if (next.cliPath !== settings.cliPath) {
       cli = deps.resolveCli(next.cliPath)
       if (cli.error) logOnce('cli', cli.error)
     }
     settings = next
+    if (language.apply(next.language)) languageChanged()
     activePoller.updateSettings(next)
     syncPublishing()
   }
   disposables.push(orca.settings.onDidChange(() => void reloadSettings()))
   if (speed) {
     disposables.push(
+      orca.panels.handle('speed.remote', (input, { panel, signal }) => {
+        if (signal.aborted || panel.surface !== 'panel' || panel.contributionId !== 'fleet') return { ok: false }
+        const ok = collectors?.change(activePoller.pairings(), input) ?? false
+        void pushSpeed()
+        return { ok }
+      }),
       orca.panels.handle('speed.open', async () => {
         await openOwnPanel(runner.run, PLUGIN_ID, deps.workerFile ?? null, 'agent-speed')
         return { opened: true }
       }),
       orca.panels.handle('speed.snapshot', (input) => {
+        noteLocale(input)
         if (speed.paired) activePoller.heartbeat(true)
         return speed.snapshot(input?.host, activePoller.entries(), deps.now())
+      }),
+      orca.panels.handle('speed.overview', () => {
+        if (speed.paired) activePoller.heartbeat(true)
+        const view = speed.overview(activePoller.entries())
+        if (collectors) {
+          const pairs = new Map(activePoller.pairings().map(p => [p.id, p]))
+          for (const metric of view.machines) {
+            const target = pairs.get(metric.id)
+            if (target) metric.access = collectors.access(target)
+          }
+        }
+        return view
       }),
       orca.panels.handle('speed.history', (input) => speed.history(input?.host, input?.source, activePoller.entries())),
       orca.panels.handle('speed.enable', async () => {
@@ -384,6 +489,9 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
   }
   // "Show Fleet Monitor", run by the status bar item. Orca stops a worker that registers a command
   // its manifest does not declare, so it is registered only when declared.
+  if (deps.declaredCommands?.includes('speed.show')) {
+    disposables.push(orca.commands.register('speed.show', () => openOwnPanel(runner.run, PLUGIN_ID, deps.workerFile ?? null, 'agent-speed')))
+  }
   if (deps.declaredCommands?.includes(SHOW_COMMAND_ID)) {
     disposables.push(
       orca.commands.register(SHOW_COMMAND_ID, async () => {
@@ -454,9 +562,12 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
   syncPublishing()
   const tickTimer = deps.setInterval(() => {
     activePoller.tick()
-    void speed?.tick()
+    collectors?.tick(activePoller.pairings())
+    // 读取慢时仍按秒检查过期；完成后用同一帧合计，独立于侧栏、下钻选择和告警刷新。
+    if (speed?.settings.enabled) void speed.tick().then(pushSpeed)
   }, TICK_MS)
   activePoller.tick()
+  void pushSpeed()
   scheduleStatus()
 
   return {
@@ -477,11 +588,12 @@ export async function startFleetMonitor(orca: WorkerOrca, deps: MonitorDeps): Pr
       processes?.stop()
       deps.dispose?.()
       if (statusTimer !== null) deps.clearTimeout(statusTimer)
+      if (hideRetry !== null) deps.clearTimeout(hideRetry)
       activeBridge.dispose()
       activePoller.stop()
-      runner.stop()
       for (const d of disposables) d.dispose()
-      await speed?.stop()
+      await Promise.all([speed?.stop(), collectors?.stop()])
+      runner.stop()
     }
   }
 }

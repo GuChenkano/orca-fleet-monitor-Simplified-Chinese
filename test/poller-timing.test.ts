@@ -485,7 +485,7 @@ test("this computer's memory stays measured between slow reads, whatever the slo
   assert.equal(misses.length, 0, `memory unknown at ${misses.slice(0, 5).join(', ')} s …`)
   const reads = gaps(sim.times(isDiag('local')))
   assert.ok(Math.min(...reads) >= 590_000, 'diagnostics are read every 10 minutes')
-  assert.match(statusBarView(sim.poller.entries().map((e) => e.state)).tooltip, /内存 40%/)
+  assert.match(statusBarView(sim.poller.entries().map((e) => e.state)).tooltip, /mem 40%/)
 })
 
 describe('a remote clock set back', () => {

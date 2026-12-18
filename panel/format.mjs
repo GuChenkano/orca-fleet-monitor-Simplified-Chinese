@@ -1,4 +1,6 @@
-// Text for numbers, sizes and times, as the design writes them.
+// Text for numbers, sizes and times, as the design writes them. Numbers stay as they are in every
+// language; the words around times come from i18n.mjs.
+import { t } from './i18n.mjs'
 
 const GIB = 2 ** 30
 const MIB = 2 ** 20
@@ -46,9 +48,9 @@ export function duration(seconds) {
   const minutes = Math.floor(seconds / 60)
   const hours = Math.floor(minutes / 60)
   const days = Math.floor(hours / 24)
-  if (days > 0) return `${days}d ${hours % 24}h`
-  if (hours > 0) return `${hours}h ${minutes % 60}m`
-  return `${Math.max(0, minutes)}m`
+  if (days > 0) return t('fmt.durationDays', { d: days, h: hours % 24 })
+  if (hours > 0) return t('fmt.durationHours', { h: hours, m: minutes % 60 })
+  return t('fmt.durationMinutes', { m: Math.max(0, minutes) })
 }
 
 /** "just now", "2s ago", "4m ago", "2h 14m ago", "3d 5h ago". */
@@ -57,13 +59,13 @@ export function duration(seconds) {
 export function agoShort(at, now = Date.now()) {
   if (!finite(at)) return ''
   const seconds = Math.max(0, Math.floor((now - at) / 1000))
-  if (seconds < 1) return '刚刚'
-  if (seconds < 60) return `${seconds}秒前`
+  if (seconds < 1) return t('fmt.justNow')
+  if (seconds < 60) return t('fmt.agoS', { n: seconds })
   const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}分钟前`
+  if (minutes < 60) return t('fmt.agoM', { n: minutes })
   const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}小时前`
-  return `${Math.min(999, Math.floor(hours / 24))}天前`
+  if (hours < 24) return t('fmt.agoH', { n: hours })
+  return t('fmt.agoD', { n: Math.min(999, Math.floor(hours / 24)) })
 }
 
 /** A "since" template filled in: `{ago}` as ago() writes it, `{ago:short}` as agoShort() does. */
@@ -74,11 +76,11 @@ export function fillAgo(template, at, now = Date.now()) {
 export function ago(at, now = Date.now()) {
   if (!finite(at)) return ''
   const seconds = Math.max(0, Math.floor((now - at) / 1000))
-  if (seconds < 1) return '刚刚'
-  if (seconds < 60) return `${seconds}秒前`
+  if (seconds < 1) return t('fmt.justNow')
+  if (seconds < 60) return t('fmt.agoS', { n: seconds })
   const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}分钟前`
+  if (minutes < 60) return t('fmt.agoM', { n: minutes })
   const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}小时${minutes % 60}分钟前`
-  return `${Math.floor(hours / 24)}天${hours % 24}小时前`
+  if (hours < 24) return t('fmt.agoHM', { h: hours, m: minutes % 60 })
+  return t('fmt.agoDH', { d: Math.floor(hours / 24), h: hours % 24 })
 }

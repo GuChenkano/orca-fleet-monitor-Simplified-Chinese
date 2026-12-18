@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'orca/testing'
-import { FleetPoller, LOCAL_ID, type PollerDeps } from '../src/poller.ts'
+import { FleetPoller, LOCAL_ID, ORCA_VERSION_INTERVAL_MS, ORCA_VERSION_RETRY_MS, type PollerDeps } from '../src/poller.ts'
 import { readSettings } from '../src/settings.ts'
 import {
   beaconLogs,
@@ -161,7 +161,7 @@ describe('failures and back-off', () => {
     await t.drain()
     assert.equal(t.machine('env-a')?.state.status, 'offline')
     assert.equal(t.machine('env-a')?.state.health.level, 'unknown')
-    assert.match(t.machine('env-a')?.state.error ?? '', /超时/)
+    assert.match(t.machine('env-a')?.state.error ?? '', /timed out/)
     const callTimes: number[] = [t.time.now()]
     for (let s = 1; s <= 40; s += 1) {
       t.time.advance(1_000)
@@ -530,6 +530,120 @@ describe('retry', () => {
     assert.equal(t.cli.count(isDiag('env-a')), before + 1)
     assert.equal(t.poller.retry('local'), false)
     assert.equal(t.poller.retry('nope'), false)
+  })
+})
+
+describe('the version of Orca each machine runs', () => {
+  const isStatus = (machine: string) => (args: string[]) => args[0] === 'status' && machineOf(args) === machine
+  const statusOf = (appVersion: unknown) => okResult(envelope({ target: { kind: 'environment' }, runtime: { state: 'ready', reachable: true, appVersion } }))
+  const env = { id: 'env-a', name: 'A', runtimeId: 'rt-a' }
+  /** Keeps a panel open for `ms`, a heartbeat each `step`. */
+  async function open(t: ReturnType<typeof setup>, ms: number, step = 1_000): Promise<void> {
+    for (let s = 0; s < ms / step; s += 1) {
+      t.time.advance(step)
+      t.poller.heartbeat()
+      await t.drain()
+    }
+  }
+
+  test('while a panel is open, each machine that answers says, after its readings', async () => {
+    const t = setup({ envs: [env], respond: (args, _time, fallback) => (args[0] === 'status' ? statusOf(machineOf(args) === 'local' ? '1.4.287' : '1.4.280') : fallback(args)) })
+    t.poller.heartbeat()
+    await t.drain()
+    assert.equal(t.machine(LOCAL_ID)!.state.orcaVersion, '1.4.287')
+    assert.equal(t.machine('env-a')!.state.orcaVersion, '1.4.280')
+    assert.deepEqual(t.cli.calls.find((c) => isStatus(LOCAL_ID)(c.args))!.args, ['status', '--json'])
+    assert.deepEqual(t.cli.calls.find((c) => isStatus('env-a')(c.args))!.args, ['status', '--json', '--environment', 'env-a'])
+    const order = t.cli.calls.filter((c) => machineOf(c.args) === 'env-a').map((c) => c.args[0])
+    assert.deepEqual(order, ['diagnostics', 'plugin', 'status'], 'its readings first')
+  })
+
+  test('it is asked again only every few minutes', async () => {
+    const t = setup({ envs: [env], respond: (args, _time, fallback) => (args[0] === 'status' ? statusOf('1.4.280') : fallback(args)) })
+    t.poller.heartbeat()
+    await t.drain()
+    const first = t.cli.count(isStatus('env-a'))
+    assert.equal(first, 1)
+    await open(t, ORCA_VERSION_INTERVAL_MS - 10_000)
+    assert.equal(t.cli.count(isStatus('env-a')), first, 'not with each reading')
+    await open(t, 15_000)
+    assert.equal(t.cli.count(isStatus('env-a')), first + 1)
+  })
+
+  test('a panel opened after a long while has every machine read before any is asked', async () => {
+    const envs = ['a', 'b', 'c'].map((x) => ({ id: `env-${x}`, name: `Box ${x}`, runtimeId: `rt-${x}` }))
+    const t = setup({ envs, maxConcurrent: 1, maxProbes: 1, respond: (args, _time, fallback) => (args[0] === 'status' ? statusOf('1.4.287') : fallback(args)) })
+    t.poller.heartbeat()
+    await t.drain()
+    for (let m = 0; m < 10; m += 1) {
+      t.time.advance(60_000)
+      t.poller.tick()
+      await t.drain()
+    }
+    const opened = t.time.now()
+    t.poller.heartbeat()
+    await t.drain()
+    const after = t.cli.calls.filter((c) => c.at >= opened)
+    const firstStatus = after.findIndex((c) => c.args[0] === 'status')
+    const lastDiag = after.map((c) => c.args[0]).lastIndexOf('diagnostics')
+    assert.ok(firstStatus > lastDiag, after.map((c) => `${c.args[0]} ${machineOf(c.args)}`).join(', '))
+    assert.equal(t.cli.count((a) => a[0] === 'status' && a.length > 2) - envs.length, envs.length, 'each asked again')
+  })
+
+  test('with no panel open it is not asked; opening one asks at once', async () => {
+    const t = setup({ envs: [env], respond: (args, _time, fallback) => (args[0] === 'status' ? statusOf('1.4.280') : fallback(args)) })
+    t.poller.tick()
+    await t.drain()
+    for (let m = 0; m < 10; m += 1) {
+      t.time.advance(60_000)
+      t.poller.tick()
+      await t.drain()
+    }
+    assert.ok(t.cli.count(isDiag('env-a')) > 1, 'read on the slow schedule')
+    assert.equal(t.cli.count((a) => a[0] === 'status'), 0)
+    assert.equal(t.machine('env-a')!.state.orcaVersion, undefined)
+    t.poller.heartbeat()
+    await t.drain()
+    assert.equal(t.machine('env-a')!.state.orcaVersion, '1.4.280')
+  })
+
+  test('a failed read keeps the version known and the machine online, and is tried again later and later', async () => {
+    let failing = false
+    const t = setup({ envs: [env], respond: (args, _time, fallback) => (isStatus('env-a')(args) ? (failing ? timeoutResult() : statusOf('1.4.280')) : fallback(args)) })
+    t.poller.heartbeat()
+    await t.drain()
+    failing = true
+    const from = t.time.now()
+    await open(t, ORCA_VERSION_INTERVAL_MS + 12 * 60_000, 5_000)
+    const a = t.machine('env-a')!.state
+    assert.deepEqual([a.status, a.error, a.orcaVersion], ['online', null, '1.4.280'])
+    const tries = t.cli.calls.filter((c) => isStatus('env-a')(c.args) && c.at > from).map((c) => c.at)
+    const gaps = tries.slice(1).map((at, i) => (at - tries[i]!) / 60_000)
+    assert.equal(ORCA_VERSION_RETRY_MS, 60_000)
+    assert.deepEqual(gaps.slice(0, 4), [1, 2, 4, 5], 'backing off, to the usual interval at most')
+  })
+
+  test('an answer that names no version clears it; one back from offline is asked at once', async () => {
+    let version: unknown = '1.4.280'
+    let down = false
+    const t = setup({
+      envs: [env],
+      respond: (args, _time, fallback) => (down && isDiag('env-a')(args) ? timeoutResult() : isStatus('env-a')(args) ? statusOf(version) : fallback(args))
+    })
+    t.poller.heartbeat()
+    await t.drain()
+    down = true
+    await open(t, 15_000)
+    assert.equal(t.machine('env-a')!.state.status, 'offline')
+    assert.equal(t.machine('env-a')!.state.orcaVersion, '1.4.280', 'kept while offline')
+    version = '1.4.287'
+    down = false
+    t.poller.retry('env-a')
+    await t.drain()
+    assert.equal(t.machine('env-a')!.state.orcaVersion, '1.4.287', 'updated while it was away')
+    version = undefined
+    await open(t, ORCA_VERSION_INTERVAL_MS + 5_000)
+    assert.equal(t.machine('env-a')!.state.orcaVersion, undefined)
   })
 })
 

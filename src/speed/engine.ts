@@ -23,7 +23,11 @@ export function createEngine() {
   let cutoff = -Infinity
   let agents = new Map<string, Agent>()
 
+  let replaying = false
+  let pendingSources: string[] | undefined
   function ingest(batch: Batch) {
+    replaying = !!batch.replaying
+    pendingSources = batch.pendingSources
     agents = new Map(batch.agents.map((a) => [a.id, a]))
     const incoming: Sample[] = []
     for (const r of batch.responses) {
@@ -54,6 +58,7 @@ export function createEngine() {
       } else if (recent.delete(r.key)) sorted = null
     }
     quota.observe(batch.quotas, incoming)
+    return incoming
   }
 
   function frame(now: number): Frame {
@@ -74,6 +79,7 @@ export function createEngine() {
       if (!sourceRates.has(row.source)) sourceRates.set(row.source, 0)
     }
     return {
+      ...(replaying ? { replaying } : pendingSources ? { pendingSources } : {}),
       rate, estimatedShare, series, estimated, agents: rows, generating, tools,
       ...ledger.snapshot(now, rate, sourceRates), quotas: quota.snapshot(now),
     }

@@ -1,3 +1,5 @@
+import { setLanguage } from '../panel/i18n.mjs'
+setLanguage('zh-CN')
 // Only invented readings. Run with node --test test/speed-panel.test.mjs.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -8,6 +10,16 @@ import { vehicles } from '../panel/speed/vehicles.mjs'
 import { installFakeDom } from './fake-dom.ts'
 
 const now = Date.UTC(2026, 10, 8, 9)
+test('切换面板语言后重置日星期立即更新，未知语言回退为英语', t => {
+  t.after(() => setLanguage('zh-CN'))
+  const resetsAt = now + 172_800_000
+  for (const lang of ['en', 'zh-CN', 'es', 'unknown']) {
+    const locale = setLanguage(lang)
+    const quota = { resetsAt, minutes: 10080, percent: 15, observedAt: now }
+    assert.equal(quotaLine(quota, now, false).next, new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(resetsAt))
+  }
+})
+
 const today = {
   date: '2026-11-08', source: 'codex', input: 1055, output: 101, measuredOutput: 90, measuredMs: 3000,
   requests: 7, peak: 42, peakAt: now - 2500, usd: 0.019, unpriced: 0

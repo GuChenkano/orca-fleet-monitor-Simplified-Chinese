@@ -1,4 +1,4 @@
-// The two panels display the same live readings, one dashboard per document.
+import { t } from '../i18n.mjs'
 import { h, s } from '../dom.mjs'
 import { setupGauge, setupPlot } from './charts.mjs'
 import { rateText } from './metrics.mjs'
@@ -21,12 +21,12 @@ export function createLiveReadout() {
   const rate = h('strong', { id: 'rate' })
   const tier = h('div', { id: 'tier' })
   const activity = h('div', { id: 'activity' })
-  const hero = h('section', { class: 'hero', 'aria-label': '当前生成速度' }, gauge,
+  const hero = h('section', { class: 'hero', 'aria-label': t('speed.currentRate') }, gauge,
     h('div', { class: 'speed' }, h('div', { class: 'reading' }, rate, ' tok/s'), tier, activity))
-  const estimate = h('span', { id: 'estimate', hidden: true }, '估算中')
-  const options = [1, 2, 5].map(value => h('button', { type: 'button', value }, `${value} 分`))
-  const minutes = h('div', { id: 'minutes', role: 'group', 'aria-label': '实时图时间范围' }, options)
-  const plot = h('div', { id: 'plot', tabindex: 0, role: 'slider', 'aria-label': '每秒输出，使用左右键查看', 'aria-valuemin': 0 },
+  const estimate = h('span', { id: 'estimate', hidden: true }, t('speed.estimating'))
+  const options = [1, 2, 5].map(value => h('button', { type: 'button', value }, t('speed.minutes', { v0: value })))
+  const minutes = h('div', { id: 'minutes', role: 'group', 'aria-label': t('speed.range') }, options)
+  const plot = h('div', { id: 'plot', tabindex: 0, role: 'slider', 'aria-label': t('speed.plotLabel'), 'aria-valuemin': 0 },
     s('svg', { viewBox: '0 0 328 96', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
       s('defs', {},
         s('linearGradient', { id: 'scale', gradientUnits: 'userSpaceOnUse', x1: 0, y1: 96, x2: 0, y2: 16 }),
@@ -40,7 +40,7 @@ export function createLiveReadout() {
       s('g', { fill: 'none', stroke: 'url(#scale)', 'stroke-width': 1.5, 'stroke-linecap': 'round' },
         s('path', { id: 'measured-line' }), s('path', { id: 'estimate-line', 'stroke-dasharray': '3 3' }))),
     h('span', { id: 'ceiling' }), h('span', { id: 'peak-line', hidden: true }),
-    h('span', { id: 'chart-empty', hidden: true }, '等待生成数据'),
+    h('span', { id: 'chart-empty', hidden: true }, t('speed.waitingGeneration')),
     h('div', { id: 'cursor', hidden: true }, h('i')), h('span', { id: 'tooltip', hidden: true }))
 
   const drawGauge = setupGauge(hero)
@@ -55,16 +55,22 @@ export function createLiveReadout() {
   for (const button of options) button.addEventListener('click', () => showRange(Number(button.getAttribute('value'))))
 
   function update(view) {
+    hero.setAttribute('aria-label', t('speed.currentRate'))
+    estimate.textContent = t('speed.estimating')
+    minutes.setAttribute('aria-label', t('speed.range'))
+    plot.setAttribute('aria-label', t('speed.plotLabel'))
+    plot.querySelector('#chart-empty').textContent = t('speed.waitingGeneration')
+    for (const button of options) button.textContent = t('speed.minutes', { v0: button.getAttribute('value') })
     const { today, generating, tools, estimatedShare, settings } = view
     if (defaultRange !== settings.minutes) defaultRange = range = settings.minutes
     frame = view
-    const sampled = today.requests > 0 || today.peak > 0 || view.rate > 0 || view.series.some(v => v > 0)
+    const sampled = view.sampled ?? (today.requests > 0 || today.peak > 0 || view.rate > 0 || view.series.some(v => v > 0))
     rate.textContent = sampled ? rateText(view.rate, false) : '–'
-    activity.textContent = `生成中 ${generating} · 工具 ${tools}`
+    activity.textContent = sampled ? t('speed.activity', { v0: generating, v1: tools }) : '–'
     drawGauge(view)
-    if (!sampled) tier.textContent = view.loading ? '读取中' : '等待数据'
+    if (!sampled) tier.textContent = view.loading ? t('speed.state.loading') : t('speed.waiting')
     estimate.hidden = estimatedShare <= 0
-    estimate.title = `当前速度中约 ${Math.round(estimatedShare * 100)}% 为估算，回应完成后按实测值校正。`
+    estimate.title = t('speed.estimateHint', { v0: Math.round(estimatedShare * 100) })
     showRange(range)
   }
   return { hero, minutes, plot, estimate, update }

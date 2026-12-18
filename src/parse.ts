@@ -7,10 +7,13 @@ import {
   firstEntries,
   isEnvironmentId,
   isPluginKey,
+  isPluginVersion,
   lastEntries,
   TEXT_LIMITS
 } from './bounds.ts'
 import type { DiagnosticsSample, WorkspaceUsage } from './model.ts'
+import { t } from '../panel/i18n.mjs'
+import { pairingKey } from './speed/identity.ts'
 
 export type Envelope =
   | { ok: true; result: unknown; meta: Record<string, unknown> | null }
@@ -32,12 +35,12 @@ export function parseEnvelope(stdout: string, stderr = ''): Envelope {
       return {
         ok: false,
         code: clipText(error.code, TEXT_LIMITS.label, 'cli_error') || 'cli_error',
-        message: clipText(error.message, TEXT_LIMITS.message, 'Orca CLI 报错')
+        message: clipText(error.message, TEXT_LIMITS.message, t('cli.reportedError'))
       }
     }
   }
   const hint = clipText((stderr || stdout).trim().split('\n')[0] ?? '', 200)
-  return { ok: false, code: 'bad_output', message: hint || 'Orca CLI 未输出 JSON' }
+  return { ok: false, code: 'bad_output', message: hint || t('cli.noJson') }
 }
 
 function parseJsonObject(text: string): Record<string, unknown> | null {
@@ -72,7 +75,7 @@ const MAX_BYTES = 2 ** 52
 const MAX_CORE_PERCENT = 1_000_000
 const MAX_CORES = 4_096
 const MAX_LOAD = 1_000_000
-const record = (value: unknown): Record<string, unknown> =>
+export const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 
 /** `orca diagnostics memory --json` → a sample, or null when the answer lacks its host block. */
@@ -135,7 +138,7 @@ export function topWorkspaces(
   return { byCpu, byMemory }
 }
 
-export type EnvironmentEntry = { id: string; name: string; runtimeId: string | null }
+export type EnvironmentEntry = { id: string; name: string; runtimeId: string | null; pairing?: string }
 
 /** Paired Orca servers from `orca environment list --json`, one per runtime, minus this one. */
 export function parseEnvironments(envelope: Envelope, localRuntimeId: string | null = null): EnvironmentEntry[] {
@@ -162,7 +165,8 @@ export function parseEnvironments(envelope: Envelope, localRuntimeId: string | n
     if (runtimeId) {
       seenRuntimes.add(runtimeId)
     }
-    out.push({ id, name: text(e.name, id).trim() || id, runtimeId })
+    const pairing = pairingKey(e)
+      out.push({ id, name: text(e.name, id).trim() || id, runtimeId, ...(pairing ? { pairing } : {}) })
   }
   return out
 }
@@ -235,4 +239,18 @@ export function parseLogs(envelope: Envelope): LogLines | null {
   }
   const result = record(envelope.result)
   return { pluginKey: text(result.pluginKey), lines: lastEntries(result.lines, COUNT_LIMITS.logLines) }
+}
+
+/**
+ * The version of Orca a machine runs, from `orca status --json` (with `--environment <id>` for a
+ * paired server, which answers for itself): `result.runtime.appVersion`. `version` is null when
+ * the answer names none (an older Orca) or names something that is not a semantic version of at
+ * most PLUGIN_VERSION_MAX characters, since it is another machine's text. Null for a failed call.
+ */
+export function parseOrcaStatus(envelope: Envelope): { version: string | null } | null {
+  if (!envelope.ok) {
+    return null
+  }
+  const value = record(record(envelope.result).runtime).appVersion
+  return { version: isPluginVersion(value) ? value : null }
 }

@@ -7,7 +7,7 @@ import { mergeMachine } from '../src/merge.ts'
 import type { FleetMode, FleetUpdate, MachineState } from '../src/model.ts'
 import type { MachineEntry } from '../src/poller.ts'
 import { readSettings } from '../src/settings.ts'
-import { statusBarView } from '../src/status-bar.ts'
+import { statusBarView, speedStatus } from '../src/status-bar.ts'
 import { readFileSync } from 'node:fs'
 import { FakeTime, localSample, macMemory } from './helpers.ts'
 
@@ -315,23 +315,31 @@ test('estimateCloneBytes counts as Orca does, not as JSON', () => {
 })
 
 describe('statusBarView', () => {
+  test('原生闪电文字独立，缺测、零速和关闭采集有不同状态', () => {
+    const sample = { rate: 39, estimatedShare: 0 }
+    assert.deepEqual(speedStatus(sample, true), { id: 'agent-speed', text: '39 tok/s', icon: 'zap', visible: true, tooltip: 'Agent Speed · All hosts' })
+    assert.equal(speedStatus(null, true).text, '– tok/s')
+    assert.equal(speedStatus({ ...sample, rate: 0 }, true).text, '0 tok/s')
+    assert.equal(speedStatus(null, false).visible, false)
+  })
+
   test('all fine', () => {
     const v = statusBarView([machine('local'), machine('env-a')])
-    assert.equal(v.text, '2 台设备正常')
+    assert.equal(v.text, '2 machines ok')
     assert.equal(v.tone, 'neutral')
     assert.equal(v.icon, 'gauge')
-    assert.equal(v.tooltip, 'Fleet Monitor\nlocal：正常 · CPU 10% · 内存 25%\nenv-a：正常 · CPU 10% · 内存 50%')
+    assert.equal(v.tooltip, 'Fleet Monitor\nlocal: ok · CPU 10% · mem 25%\nenv-a: ok · CPU 10% · mem 50%')
   })
 
   test('names the worst machine and colours by level', () => {
     assert.deepEqual(
       [statusBarView([machine('local'), machine('env-a', { cpu: 75, name: 'Build Box' })]).text, statusBarView([machine('env-a', { cpu: 75 })]).tone],
-      ['Build Box 繁忙', 'accent']
+      ['Build Box busy', 'accent']
     )
     assert.equal(statusBarView([machine('env-a', { cpu: 90 })]).tone, 'warning')
     const critical = statusBarView([machine('env-a', { cpu: 99, name: 'A very long machine name that keeps going' })])
     assert.equal(critical.tone, 'danger')
-    assert.equal(critical.text, 'A very long machine nam… 危急')
+    assert.equal(critical.text, 'A very long machine nam… critical')
   })
 
   test('an estimate never names a machine or sets the tone, and is labelled in the tooltip', () => {
@@ -345,23 +353,23 @@ describe('statusBarView', () => {
       health: DEFAULT_HEALTH
     })
     const v = statusBarView([machine('local'), basicState])
-    assert.equal(v.text, '2 台设备正常', 'a 100% estimate is not "critical"')
+    assert.equal(v.text, '2 machines ok', 'a 100% estimate is not "critical"')
     assert.equal(v.tone, 'neutral')
-    assert.match(v.tooltip, /Basic Box：正常 · CPU ~100%（估算） · 内存 20%/)
+    assert.match(v.tooltip, /Basic Box: ok · CPU ~100% \(estimate\) · mem 20%/)
   })
 
   test('with background monitoring off and no panel, only this computer is summed up', () => {
     const v = statusBarView([machine('local'), machine('env-a', { cpu: 99, name: 'Hot Box' })], { remotesPaused: true })
-    assert.equal(v.text, '1 台设备正常')
+    assert.equal(v.text, '1 machine ok')
     assert.ok(!/Hot Box/.test(v.tooltip))
-    assert.match(v.tooltip, /后台监控已关闭/)
+    assert.match(v.tooltip, /background monitoring is off/)
   })
 
   test('counts offline machines and warns', () => {
     const v = statusBarView([machine('local'), machine('env-a', { status: 'offline' })])
-    assert.equal(v.text, '1 台设备正常 · 1 台离线')
+    assert.equal(v.text, '1 machine ok · 1 offline')
     assert.equal(v.tone, 'warning')
-    assert.match(v.tooltip, /env-a：离线/)
+    assert.match(v.tooltip, /env-a: offline/)
   })
 })
 
@@ -426,11 +434,11 @@ describe('statusBarView and memory (1.1)', () => {
   test('a Mac near its limit: the status bar says memory, the tooltip says why, with RAM, swap and pressure', () => {
     const state = withMac({ used: 15.1 * GIB, app: 9.6 * GIB, pressure: 'warning', availablePercent: 12, swapUsed: 6.2 * GIB, swapTotal: 7 * GIB })
     const v = statusBarView([machine('local'), state])
-    assert.equal(v.text, 'Mac mini 内存紧张')
+    assert.equal(v.text, 'Mac mini memory strained')
     assert.equal(v.tone, 'warning')
     assert.match(
       v.tooltip,
-      /\nMac mini：紧张（macOS 内存压力警告，可用 12%；内存压力 88% ≥ 88%） · CPU 12% · RAM 已用 94%（15\.1\/16 GB） · 已用交换空间 6\.2 GB · 内存压力警告$/
+      /\nMac mini: strained \(macOS memory pressure warning, 12% available; memory pressure 88% ≥ 88%\) · CPU 12% · RAM 94% used \(15\.1\/16 GB\) · swap 6\.2 GB · memory pressure warning$/
     )
   })
 
@@ -445,15 +453,15 @@ describe('statusBarView and memory (1.1)', () => {
       health: DEFAULT_HEALTH
     })
     const v = statusBarView([machine('local'), state])
-    assert.equal(v.text, 'Build Box 内存紧张')
-    assert.match(v.tooltip, /Build Box：紧张（内存压力 90% ≥ 88%） · CPU ~25%（估算） · 内存压力 90%$/)
+    assert.equal(v.text, 'Build Box memory strained')
+    assert.match(v.tooltip, /Build Box: strained \(memory pressure 90% ≥ 88%\) · CPU ~25% \(estimate\) · memory pressure 90%$/)
     assert.ok(!/used/.test(v.tooltip.split('\n').find((l) => l.startsWith('Build Box'))!))
   })
 
   test('CPU and memory at the same level: the name and the level, as before', () => {
     const both = withMac({ pressure: 'warning', availablePercent: 12 })
     const hot = { ...both, cpu: { ...both.cpu, percent: 90 }, health: { ...both.health, cpu: 'strained' as const } }
-    assert.equal(statusBarView([hot]).text, 'Mac mini 紧张')
+    assert.equal(statusBarView([hot]).text, 'Mac mini strained')
   })
 })
 
@@ -483,6 +491,6 @@ describe('readSettings (1.1)', () => {
     assert.deepEqual(setting('ramUsedBusyPercent') && [setting('ramUsedBusyPercent')!.type, setting('ramUsedBusyPercent')!.default, setting('ramUsedBusyPercent')!.minimum, setting('ramUsedBusyPercent')!.maximum], ['integer', 90, 1, 100])
     assert.deepEqual(setting('memoryAlerts') && [setting('memoryAlerts')!.type, setting('memoryAlerts')!.default], ['boolean', true])
     assert.deepEqual(manifest.capabilities.map((c) => c.kind), ['settings:own', 'notifications:show'])
-    assert.equal(manifest.version, '1.5.3')
+    assert.equal(manifest.version, '1.6.2')
   })
 })

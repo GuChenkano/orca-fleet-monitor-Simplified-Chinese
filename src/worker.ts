@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import os from 'node:os'
+import { grantPath } from './speed/identity.ts'
 import { fileURLToPath } from 'node:url'
 import { performance } from 'node:perf_hooks'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -16,9 +17,10 @@ import { MacSystemReader } from './mac-system.ts'
 import { ProcessSampler } from './processes.ts'
 import { startFleetMonitor, type FleetMonitor, type MonitorDeps, type ProcessSource } from './monitor.ts'
 import { LocalSampler, realOs, type SystemReader } from './sampler.ts'
+import { osLocales } from './language.ts'
+import { createStar } from './star.ts'
 import { historyDirectory } from './speed/runtime.ts'
 import { runningWslHomes } from './speed/wsl.ts'
-import { createStar } from './star.ts'
 import { PowerShellHost } from './win-host.ts'
 import { WindowsOwners } from './win-owners.ts'
 import { WindowsProcessSampler } from './win-processes.ts'
@@ -28,8 +30,8 @@ import { WindowsSystemReader } from './win-system.ts'
  *  hostname up to its first dot (`build-box.local` and `desk.localdomain` lose their suffix). */
 export function localMachineName(hostname = os.hostname()): string {
   const trimmed = hostname.trim()
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmed) || trimmed.includes(':')) return trimmed || '本机'
-  return trimmed.split('.')[0] || '本机'
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmed) || trimmed.includes(':')) return trimmed || 'This machine'
+  return trimmed.split('.')[0] || 'This machine'
 }
 
 /** How far the wall clock may run ahead of the monotonic one between two readings before it is
@@ -115,7 +117,8 @@ export function realDeps(): MonitorDeps {
     processes,
     dispose: () => host?.stop(),
     star: createStar({ pluginFile: ownFile }),
-    wall: Date.now
+    wall: Date.now,
+    osLocales
   }
 }
 
@@ -163,6 +166,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   monitor = await startFleetMonitor(orca, {
     ...realDeps(),
     speed: {
+      grantFile: grantPath(home, fileURLToPath(import.meta.url)),
       createScanner, createEngine, home, directory: () => historyDirectory(home),
       wslHomes: process.platform === 'win32' ? runningWslHomes : undefined
     }

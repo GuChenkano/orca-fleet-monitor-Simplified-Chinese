@@ -114,7 +114,8 @@ export function morphChildren(parent, next) {
   for (const [node, incoming] of pairs) if (incoming) morph(node, incoming)
 }
 
-function morph(from, to) {
+/** 就地更新已匹配的同类节点，保留图表、焦点及其他交互状态。 */
+export function morph(from, to) {
   if (from.nodeType === 3 || from.nodeType === 8) {
     if (from.nodeValue !== to.nodeValue) from.nodeValue = to.nodeValue
     return

@@ -16,6 +16,7 @@ import type {
 } from './model.ts'
 import { topWorkspaces } from './parse.ts'
 import { clampPercent } from './sampler.ts'
+import { t } from '../panel/i18n.mjs'
 
 export type MergeInput = {
   id: string
@@ -57,6 +58,8 @@ export type MergeInput = {
   /** The process using the most memory, last known, and when its memory figure was read (worker
    *  clock): kept through pauses, apart from any list (src/poller.ts, src/monitor.ts). */
   lastLargest?: { largest: TopProcess; at: number } | null
+  /** The version of Orca it runs, from `orca status`; null or absent while not known. */
+  orcaVersion?: string | null
 }
 
 /** A last-known largest process older than this is no longer shown. */
@@ -222,6 +225,7 @@ export function mergeMachine(input: MergeInput): MachineState {
     orca: diag
       ? { cpu: diag.app.cpu, memory: diag.app.memory, totalCpu: diag.totalCpu, totalMemory: diag.totalMemory }
       : null,
+    ...(input.orcaVersion ? { orcaVersion: input.orcaVersion } : {}),
     workspaces: diag ? topWorkspaces(diag.workspaces, input.topLimit ?? 5) : { byCpu: [], byMemory: [] },
     health: { level: 'unknown', reasons: [], cpu: null, memory: null },
     beacon: {
@@ -260,7 +264,7 @@ function windowsHost(input: MergeInput, diag: DiagnosticsSample): boolean {
 /** "Stopped answering; last reading: …", in words the status bar, the panel and the notification
  *  share. */
 export function lostReason(lost: LostReading): string {
-  return `${lost.how === 'stale' ? '读数中断' : '无响应'}；上次读数：${lost.summary}`
+  return t('reason.lost', { what: t(lost.how === 'stale' ? 'lost.stale' : 'lost.gone'), summary: lost.summary })
 }
 
 /** The level a machine that stopped answering while its memory was elevated is ranked at: its last

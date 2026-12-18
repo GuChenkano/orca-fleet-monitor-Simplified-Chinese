@@ -9,6 +9,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { accessSync, constants, statSync } from 'node:fs'
 import path from 'node:path'
+import { t } from '../panel/i18n.mjs'
 
 export type CliCandidate = { path: string; source: string }
 
@@ -146,16 +147,16 @@ export function resolveCli(
     tried.push(candidate.path)
     // Windows runs only an .exe without a shell; a script would fail every call with spawn EINVAL.
     if (candidate.source === 'setting' && env.platform === 'win32' && /\.(cmd|bat)$/i.test(candidate.path)) {
-      return { path: null, source: 'setting', tried, error: `在 Windows 上，CLI 路径须指向 .exe 文件，不能指向脚本：${candidate.path}` }
+      return { path: null, source: 'setting', tried, error: t('cli.notExe', { path: candidate.path }) }
     }
     if (runnable(candidate.path, env.platform)) {
       return { path: candidate.path, source: candidate.source, tried, error: null }
     }
     if (candidate.source === 'setting') {
-      return { path: null, source: 'setting', tried, error: `无法运行设置中指定的 CLI：${candidate.path}` }
+      return { path: null, source: 'setting', tried, error: t('cli.cannotRun', { path: candidate.path }) }
     }
   }
-  return { path: null, source: null, tried, error: '找不到 Orca CLI，请在 Fleet Monitor 设置中指定路径' }
+  return { path: null, source: null, tried, error: t('cli.notFound') }
 }
 
 /** The worker's own surroundings, for `resolveCli`. */
@@ -341,7 +342,7 @@ export function createProcessRunner(
         })
       }
       if (!target) {
-        done({ spawnError: '找不到 Orca CLI' })
+        done({ spawnError: t('cli.missing') })
         return
       }
       let child: ChildProcess

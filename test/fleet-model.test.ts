@@ -180,9 +180,9 @@ describe('toFleet', () => {
 
   test('a full machine: health and per-metric tones from the worker, one group of cores without a split', () => {
     const m = only(machine())
-    assert.deepEqual([m.health, m.healthLabel, m.cpu.tone, m.mem.tone, m.tier, m.tag], ['strained', '紧张', 'strained', 'ok', 'full', ''])
+    assert.deepEqual([m.health, m.healthLabel, m.cpu.tone, m.mem.tone, m.tier, m.tag], ['strained', 'Strained', 'strained', 'ok', 'full', ''])
     assert.equal(m.cpu.estimated, false)
-    assert.deepEqual(m.cpu.groups?.map((g) => [g.label, g.short, g.values.length]), [['核心', null, 4]])
+    assert.deepEqual(m.cpu.groups?.map((g) => [g.label, g.short, g.values.length]), [['Cores', null, 4]])
     assert.deepEqual(m.cpu.groups?.[0]?.tones, ['ok', 'ok', 'ok', 'ok'].map((_, i) => levelFor([90, 80, 20, 10][i]!, DEFAULT_HEALTH.cpu)))
     assert.equal(m.uptimeSec, 90_000)
     assert.equal(m.chip, 'Example Chip')
@@ -206,15 +206,15 @@ describe('toFleet', () => {
     assert.deepEqual(
       m.cpu.groups?.map((g) => [g.label, g.short, g.values]),
       [
-        ['性能核', 'P', [90, 91, 92, 93]],
-        ['能效核', 'E', [11, 12]]
+        ['P-cores', 'P', [90, 91, 92, 93]],
+        ['E-cores', 'E', [11, 12]]
       ]
     )
   })
 
   test('a split that does not fit the cores is drawn as one group', () => {
     const m = only(machine({ cpu: { percent: 5, source: 'beacon', perCore: [1, 2, 3], groups: [{ kind: 'performance', start: 0, count: 2 }] } }))
-    assert.deepEqual(m.cpu.groups?.map((g) => g.label), ['核心'])
+    assert.deepEqual(m.cpu.groups?.map((g) => g.label), ['Cores'])
   })
 
   test('a basic machine: estimated CPU, no per-core view, the Basic tag and an install hint', () => {
@@ -227,7 +227,7 @@ describe('toFleet', () => {
         beacon: { state: 'absent', ageMs: null, seq: null, pluginKey: null, remotePlugin: 'absent' }
       })
     )
-    assert.deepEqual([m.tier, m.tag, m.cpu.estimated, m.cpu.groups, m.chip, m.uptimeSec], ['basic', '基础', true, null, null, null])
+    assert.deepEqual([m.tier, m.tag, m.cpu.estimated, m.cpu.groups, m.chip, m.uptimeSec], ['basic', 'Basic', true, null, null, null])
     assert.deepEqual(m.install, { reason: 'absent', command: `orca plugin install ${INSTALL_SOURCE} --environment "Build Box"`, launcher: 'orca' })
   })
 
@@ -333,8 +333,8 @@ describe('toFleet', () => {
       })
     )
     // The bogus levels are dropped; the tones then follow the (clamped) figures themselves.
-    assert.deepEqual([odd.health, odd.healthLabel, odd.cpu.tone, odd.mem.tone], ['unknown', '等待中', 'critical', 'ok'])
-    assert.deepEqual(odd.cpu.groups?.map((g) => g.label), ['核心'])
+    assert.deepEqual([odd.health, odd.healthLabel, odd.cpu.tone, odd.mem.tone], ['unknown', 'Waiting', 'critical', 'ok'])
+    assert.deepEqual(odd.cpu.groups?.map((g) => g.label), ['Cores'])
     assert.deepEqual([odd.cpu.pct, odd.mem.pct, odd.workspaces[0]?.cpuPct], [100, 0, 100])
     const many = only(machine({ cpu: { percent: 5, source: 'beacon', perCore: new Array(300).fill(5), groups: null } }))
     assert.equal(many.cpu.groups, null, 'too many cores to draw one by one')
@@ -354,9 +354,9 @@ describe('toFleet', () => {
 
   test('the local machine is never basic and is tagged by its platform', () => {
     const mac = only(machine({ id: 'local', kind: 'local', tier: 'full' }))
-    assert.deepEqual([mac.local, mac.tag, mac.install], [true, '这台 Mac', null])
+    assert.deepEqual([mac.local, mac.tag, mac.install], [true, 'This Mac', null])
     const linux = only(machine({ id: 'local', kind: 'local', host: { ...machine().host, platform: 'linux' } }))
-    assert.equal(linux.tag, '本机')
+    assert.equal(linux.tag, 'This machine')
   })
 
   test('workspaces: one list from both tops, CPU as a share of the whole machine, busiest first', () => {
@@ -618,8 +618,8 @@ describe('a card\'s age', () => {
   test('stays within eight characters, so it keeps its width as it ticks', async () => {
     const { agoShort, fillAgo } = await import('../panel/format.mjs')
     const at = (ms: number) => agoShort(NOW - ms, NOW)
-    assert.deepEqual([at(0), at(12_000), at(59 * MIN), at(60 * MIN), at(25 * 3_600_000), at(5_000 * 86_400_000)], ['刚刚', '12秒前', '59分钟前', '1小时前', '1天前', '999天前'])
-    assert.equal(fillAgo('Updated {ago} · {ago:short}', NOW - 61 * MIN, NOW), 'Updated 1小时1分钟前 · 1小时前')
+    assert.deepEqual([at(0), at(12_000), at(59 * MIN), at(60 * MIN), at(25 * 3_600_000), at(5_000 * 86_400_000)], ['just now', '12s ago', '59m ago', '1h ago', '1d ago', '999d ago'])
+    assert.equal(fillAgo('Updated {ago} · {ago:short}', NOW - 61 * MIN, NOW), 'Updated 1h 1m ago · 1h ago')
   })
 })
 
@@ -635,7 +635,7 @@ describe('text', () => {
     assert.deepEqual([duration(23 * 86_400 + 7 * 3_600), duration(5 * 3_600 + 12 * 60), duration(720)], ['23d 7h', '5h 12m', '12m'])
     assert.deepEqual(
       [ago(NOW - 500, NOW), ago(NOW - 2_000, NOW), ago(NOW - 4 * MIN, NOW), ago(NOW - 134 * MIN, NOW), ago(NOW - 77 * 3_600_000, NOW)],
-      ['刚刚', '2秒前', '4分钟前', '2小时14分钟前', '3天5小时前']
+      ['just now', '2s ago', '4m ago', '2h 14m ago', '3d 5h ago']
     )
   })
 })
@@ -705,6 +705,33 @@ describe('Fleet Monitor versions across the fleet', () => {
   })
 })
 
+describe('Orca versions across the fleet', () => {
+  const on = (id: string, orcaVersion: string | undefined, extra: Partial<MachineView> = {}) =>
+    machine({ id, name: id === 'local' ? 'This desk' : `Box ${id}`, ...(id === 'local' ? { kind: 'local' as const } : {}), ...(orcaVersion === undefined ? {} : { orcaVersion }), ...extra })
+  const fleetOf = (...machines: MachineView[]) => toFleet(view(machines), NOW).machines
+
+  test('a machine behind the newest Orca is out of date, and says which machine runs the newest', () => {
+    const [here, same, old, unknown] = fleetOf(on('local', '1.4.287'), on('env-a', '1.4.287'), on('env-b', '1.4.280'), on('env-c', undefined))
+    assert.deepEqual(here!.orcaVersion, { version: '1.4.287', outdated: false, newest: '1.4.287', newestOn: null })
+    assert.equal(same!.orcaVersion?.outdated, false)
+    assert.deepEqual(old!.orcaVersion, { version: '1.4.280', outdated: true, newest: '1.4.287', newestOn: 'This desk' })
+    assert.equal(unknown!.orcaVersion, null, 'not known: none, and never out of date')
+  })
+
+  test('this computer can be the one behind; an offline machine counts as last known', () => {
+    const [here, away] = fleetOf(on('local', '1.4.280'), on('env-a', '1.5.0-rc.1', { online: false, status: 'offline' }))
+    assert.deepEqual([here!.orcaVersion?.outdated, here!.orcaVersion?.newest, here!.orcaVersion?.newestOn], [true, '1.5.0-rc.1', 'Box env-a'])
+    assert.equal(away!.orcaVersion?.outdated, false)
+  })
+
+  test('one machine alone, or all on one version, is current; nothing that is not a version is shown', () => {
+    assert.equal(fleetOf(on('local', '1.4.0'))[0]!.orcaVersion?.outdated, false)
+    const [a, b] = fleetOf(on('env-a', '1.4.287+win'), on('env-b', '1.4.287'))
+    assert.deepEqual([a!.orcaVersion?.outdated, b!.orcaVersion?.outdated], [false, false], 'build metadata does not rank')
+    assert.equal(fleetOf(on('env-a', 'latest'))[0]!.orcaVersion, null)
+  })
+})
+
 describe('health colour contrast', () => {
   test('the design colours stand on a white card; a tinted light card needs the stronger set', async () => {
     const { contrastRatio, needsStrongerHealth } = await import('../panel/contrast.mjs')
@@ -744,7 +771,7 @@ describe('memory the panel must not misstate', () => {
   test("Orca's pressure reading of a Mac has no used bytes, and its free-memory figure no figure at all", () => {
     const pressure = only(machine({ memory: { total: 64 * GIB, used: 60 * GIB, available: 4 * GIB, percent: 94, source: 'orca', reliable: true, kind: 'pressure', pressurePercent: 94 } }))
     assert.equal(pressure.mem.usedBytes, null)
-    assert.equal(pressure.mem.label, '内存压力')
+    assert.equal(pressure.mem.label, 'Memory pressure')
     const free = only(machine({ memory: { total: 64 * GIB, used: 63 * GIB, available: GIB, percent: 98.4, source: 'orca', reliable: false, kind: 'unavailable' } }))
     assert.deepEqual([free.mem.kind, free.mem.pct, free.mem.usedBytes, free.mem.reliable], ['unavailable', null, null, false])
   })
@@ -752,7 +779,7 @@ describe('memory the panel must not misstate', () => {
   test('a machine that stopped answering while elevated is drawn at its last level, with its last reading', () => {
     const lost = { how: 'unanswered' as const, since: NOW - 10_000, lastReadingAt: NOW - 25_000, level: 'critical' as const, summary: 'memory pressure critical, 15.8 of 16 GB used\nswap 9.1 GB' }
     const m = only(machine({ online: false, status: 'offline', lost, health: { level: 'unknown', reasons: ['offline', 'stopped answering; last reading: x'], cpu: null, memory: null } }))
-    assert.deepEqual([m.health, m.healthLabel, m.lost?.label, m.lost?.level], ['critical', '无响应', '无响应', 'critical'])
+    assert.deepEqual([m.health, m.healthLabel, m.lost?.label, m.lost?.level], ['critical', 'Stopped answering', 'Stopped answering', 'critical'])
     assert.equal(m.lost?.summary, 'memory pressure critical, 15.8 of 16 GB used swap 9.1 GB', 'on one line')
     assert.deepEqual(m.reasons, ['stopped answering; last reading: x'])
     const plain = only(machine({ online: false, status: 'offline', health: { level: 'unknown', reasons: ['offline'], cpu: null, memory: null } }))

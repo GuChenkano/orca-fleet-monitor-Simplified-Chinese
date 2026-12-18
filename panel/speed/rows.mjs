@@ -1,35 +1,36 @@
+import { t } from '../i18n.mjs'
 import { h, s } from '../dom.mjs'
-import { compact, cost, dailyTotals, quotaLine, rateText, sourceInfo, time } from './metrics.mjs'
+import { compact, cost, dailyTotals, dateFormats, quotaLine, rateText, sourceInfo, time } from './metrics.mjs'
 
-const dateTime = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const muted = text => h('span', { class: 'quiet' }, text)
 
 export function hostOptions({ hosts, selected }) {
   const local = hosts.find(item => item.id === 'local')
   const remote = hosts.filter(item => item.id !== 'local' && item.id !== 'all')
-  const labels = new Map([['all', '全部主机'], ['local', local?.name || '本机']])
+  const labels = new Map([['all', t('speed.allHosts')], ['local', local?.name || t('speed.local')]])
   const stale = []
   let lag = ''
   for (const item of remote) {
     const seconds = Math.floor(item.ageMs / 1000)
-    const age = seconds >= 60 ? `${Math.floor(seconds / 60)} 分钟` : `${seconds} 秒`
-    const state = !item.online ? '离线' : seconds >= 10 ? `滞后 ${age}` : ''
+    const age = seconds >= 60 ? t('speed.minutesLong', { v0: Math.floor(seconds / 60) }) : t('speed.seconds', { v0: seconds })
+    const state = !item.online ? t(`speed.state.${item.state ?? 'offline'}`) : seconds >= 10 ? t('speed.lag', { v0: age }) : ''
     labels.set(item.id, item.name + (state && selected !== item.id ? ` · ${state}` : ''))
     if (selected === item.id) lag = state
     if (state && (selected === 'all' || selected === item.id)) stale.push(`${item.name} ${state}`)
   }
-  if (selected === 'all' && stale.length) lag = `${stale.length} 台滞后或离线`
+  if (selected === 'all' && stale.length) lag = t('speed.staleHosts', { v0: stale.length })
   return { labels, stale, lag }
 }
 
 function quota(q, now, showCost, distinguish) {
+  const { dateTime } = dateFormats()
   const { label, percent, used, cap, next, pace, stale } = quotaLine(q, now, showCost)
   const level = percent >= 95 ? 'critical' : percent >= 80 ? 'high' : ''
   const title = [
-    q.account, `${label} 已用 ${Math.round(percent)}%`, used + cap,
-    showCost && next && !cap && '计价数据或样本不足，暂不估算额度上限',
-    next && `${dateTime.format(q.resetsAt)} 重置`, `更新于 ${dateTime.format(q.observedAt)}`,
-    pace != null && `本窗口已过 ${Math.round(pace)}%`
+    q.account, t('speed.quotaUsed', { v0: label, v1: Math.round(percent) }), used + cap,
+    showCost && next && !cap && t('speed.quotaInsufficient'),
+    next && t('speed.resets', { v0: dateTime.format(q.resetsAt) }), t('speed.updated', { v0: dateTime.format(q.observedAt) }),
+    pace != null && t('speed.windowElapsed', { v0: Math.round(pace) })
   ].filter(Boolean).join(' · ')
   return h('span', { class: ['quota', level], title },
     distinguish && h('span', { class: 'alias truncate' }, q.account),
@@ -62,17 +63,16 @@ export function sourceRows({ sources, quotas, now, settings }) {
     const distinguish = new Set(limits.map(q => q.account)).size > 1
     result.push(h('button', {
       class: 'source', data: { key, source: key }, style: { '--source': color }, 'aria-haspopup': 'dialog',
-      title: `查看 ${name} 用量历史`
+      title: t('speed.sourceHistory', { v0: name })
     },
     h('span', { class: 'source-top' }, h('i', { class: 'dot' }),
       h('span', { class: 'truncate' }, name), muted(summary), h('strong', {}, rate)),
     limits.sort((a, b) => a.account.localeCompare(b.account) || a.minutes - b.minutes)
       .map(q => quota(q, now, settings.showCost, distinguish))))
   }
-  return result.length ? result : [h('p', { class: 'empty' }, '今天还没有来源数据')]
+  return result.length ? result : [h('p', { class: 'empty' }, t('speed.noSources'))]
 }
 
-const phaseNames = { generating: '生成中', tools: '使用工具', idle: '空闲' }
 const levels = new Map(Object.entries({
   off: 0, minimal: 1, low: 1, medium: 2, high: 3, xhigh: 4, max: 5, ultra: 5, ultracode: 5
 }))
@@ -80,7 +80,7 @@ const levels = new Map(Object.entries({
 function effortBadge(token) {
   const level = levels.get(token)
   const tone = token === 'max' ? 'max' : token === 'ultra' || token === 'ultracode' ? 'ultra' : ''
-  return h('span', { class: ['effort', tone], title: `推理强度 ${token}` },
+  return h('span', { class: ['effort', tone], title: t('speed.effort', { v0: token }) },
     level != null && h('span', { class: 'meter', 'aria-hidden': 'true' },
       Array.from({ length: 5 }, (_, i) => h('i', {
         class: i < level ? 'lit' : '', style: { height: `${4 + 1.5 * i}px` }
@@ -93,14 +93,14 @@ export function agentRows({ agents, settings, hosts }, expanded) {
   const hostNames = new Map(hosts.map(item => [item.id, item.name]))
   return agents.slice(0, expanded ? agents.length : 6).map(row => {
     const { name, color } = sourceInfo(row.source)
-    const project = row.project || '未命名项目'
+    const project = row.project || t('speed.unnamed')
     const host = row.host && row.host !== 'local' ? hostNames.get(row.host) || row.host : ''
     const detail = [name, row.model, host].filter(Boolean).join(' · ')
-    const phase = phaseNames[row.phase]
+    const phase = t(`speed.phase.${row.phase}`)
     const score = row.score == null ? '–' : row.score >= 10_000 ? compact(row.score) : Math.round(row.score).toLocaleString('en-US')
     const live = row.rate >= .05
-    const title = [project, detail, phase, row.effort && `推理强度 ${row.effort}`,
-      settings.showScore && row.score != null && `性能 ${Math.round(row.score)}${row.provisional ? '（初步，样本较少）' : ''}`,
+    const title = [project, detail, phase, row.effort && t('speed.effort', { v0: row.effort }),
+      settings.showScore && row.score != null && t('speed.score', { v0: Math.round(row.score), v1: row.provisional ? t('speed.provisional') : '' }),
       live && rateText(row.rate)].filter(Boolean).join(' · ')
     return h('div', {
       class: ['agent', parents.has(row.parentId) && 'child'], title, 'aria-label': title, role: 'listitem',
@@ -115,7 +115,7 @@ export function agentRows({ agents, settings, hosts }, expanded) {
       class: ['score', (row.phase === 'idle' || row.score == null) && 'dim', row.provisional && 'provisional']
     }, score),
     h('strong', { class: ['agent-rate', !live && 'dim'] }, live ? rateText(row.rate, false) :
-      row.phase === 'tools' ? s('svg', { class: 'icon', viewBox: '0 0 16 16', 'aria-label': '等待工具' },
+      row.phase === 'tools' ? s('svg', { class: 'icon', viewBox: '0 0 16 16', 'aria-label': t('speed.waitingTools') },
         s('path', { d: 'M4 2h8M4 14h8M5 2v3l6 6v3M11 2v3l-6 6v3' })) : '–'))
   })
 }
@@ -128,28 +128,28 @@ export function costRows(sources, unpriced) {
       h('i', { class: 'dot', style: { '--source': color } }), h('span', { class: 'truncate' }, name),
       h('span', {}, cost(row)))
   })
-  if (unpriced) rows.push(muted(`有 ${unpriced} 次请求缺少定价。`))
-  rows.push(muted('按 API 价格估算，实际账单可能不同。'))
+  if (unpriced) rows.push(muted(t('speed.unpricedSentence', { v0: unpriced })))
+  rows.push(muted(t('speed.pricingHint')))
   return rows
 }
 
 export function historyRows(rows, source, showCost) {
-  if (!rows.length) return [h('p', { class: 'empty' }, '暂无用量历史')]
+  if (!rows.length) return [h('p', { class: 'empty' }, t('speed.noHistory'))]
   return dailyTotals(rows).map(day => {
     const average = day.measuredMs > 0 ? day.measuredOutput * 1000 / day.measuredMs : null
     return h('details', { class: 'day' },
-      h('summary', {}, h('b', {}, day.date), h('span', {}, `输出 ${compact(day.output)}`),
+      h('summary', {}, h('b', {}, day.date), h('span', {}, t('speed.outputValue', { v0: compact(day.output) })),
         showCost && h('strong', {}, cost(day))),
       h('div', { class: 'day-body' },
-        h('div', {}, '输入（含缓存）', h('b', {}, day.input.toLocaleString('en-US'))),
-        h('div', {}, '输出', h('b', {}, day.output.toLocaleString('en-US'))),
-        h('div', {}, '请求', h('b', {}, day.requests.toLocaleString('en-US'))),
-        h('div', {}, '平均速度', h('b', {}, rateText(average))),
-        !source && day.peak > 0 && h('div', {}, '峰值', h('b', {},
+        h('div', {}, t('speed.input'), h('b', {}, day.input.toLocaleString('en-US'))),
+        h('div', {}, t('speed.output'), h('b', {}, day.output.toLocaleString('en-US'))),
+        h('div', {}, t('speed.requests'), h('b', {}, day.requests.toLocaleString('en-US'))),
+        h('div', {}, t('speed.average'), h('b', {}, rateText(average))),
+        !source && day.peak > 0 && h('div', {}, t('speed.peak'), h('b', {},
           rateText(day.peak), day.peakAt != null && ` · ${time(day.peakAt)}`)),
         !source && day.sources.map(item => h('div', { class: 'by-source' },
           h('span', { class: 'truncate' }, sourceInfo(item.source).name),
           h('b', {}, compact(item.output), showCost && ` · ${cost(item)}`))),
-        showCost && day.unpriced > 0 && muted(`${day.unpriced} 次请求缺少定价`)))
+        showCost && day.unpriced > 0 && muted(t('speed.unpriced', { v0: day.unpriced }))))
   })
 }

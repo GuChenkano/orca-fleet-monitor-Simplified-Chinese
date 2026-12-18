@@ -76,7 +76,7 @@ try {
     agents = result.agents
     for (const r of result.responses) actual.set(r.key, r)
     for (const warning of result.warnings) warnings.add(warning)
-    if (n >= 2 && !result.responses.length && !result.warnings.includes('正在分批读取历史会话')) break
+    if (n >= 2 && !result.responses.length && !result.warnings.includes('speed.warning.batching')) break
   }
   const fields = ['startMs', 'endMs', 'firstMs', 'input', 'output', 'cachedInput', 'cacheWriteInput',
     'cacheWrite1hInput', 'reasoning', 'model', 'provider', 'final', 'fast', 'requestCount']

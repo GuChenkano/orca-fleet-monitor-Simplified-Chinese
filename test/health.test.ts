@@ -24,10 +24,10 @@ test('thresholds typed out of order are put in order', () => {
 test('the worse of CPU and memory wins, with its reason', () => {
   const h = assessHealth({ online: true, cpu: { percent: 72, source: 'sampler' }, memory: memory(96) }, DEFAULT_HEALTH)
   assert.equal(h.level, 'critical')
-  assert.deepEqual(h.reasons, ['内存 96% ≥ 95%'])
+  assert.deepEqual(h.reasons, ['memory 96% ≥ 95%'])
   const both = assessHealth({ online: true, cpu: { percent: 90, source: 'beacon' }, memory: memory(90) }, DEFAULT_HEALTH)
   assert.equal(both.level, 'strained')
-  assert.deepEqual(both.reasons, ['CPU 90% ≥ 85%', '内存 90% ≥ 88%'])
+  assert.deepEqual(both.reasons, ['CPU 90% ≥ 85%', 'memory 90% ≥ 88%'])
 })
 
 test('a CPU estimate from the load average never sets a level', () => {
@@ -56,7 +56,7 @@ test('offline and no-data machines are unknown', () => {
   assert.equal(assessHealth({ online: false, cpu: { percent: 99, source: 'beacon' }, memory: null }, DEFAULT_HEALTH).level, 'unknown')
   assert.deepEqual(assessHealth({ online: true, cpu: { percent: null, source: null }, memory: null }, DEFAULT_HEALTH), {
     level: 'unknown',
-    reasons: ['暂无数据'],
+    reasons: ['no data yet'],
     cpu: null,
     memory: null
   })
@@ -142,15 +142,15 @@ describe('memory on a machine that reports RAM in use (a Mac with Fleet Monitor 
 
   test('macOS critical pressure is critical, warning is strained, each said with what is left', () => {
     const critical = judge(mac({ pressure: 'critical', availablePercent: 4 }, null))
-    assert.deepEqual([critical.level, critical.memory, critical.reasons], ['critical', 'critical', ['macOS 内存压力危急，可用 4%']])
+    assert.deepEqual([critical.level, critical.memory, critical.reasons], ['critical', 'critical', ['macOS memory pressure critical, 4% available']])
     const warning = judge(mac({ pressure: 'warning', availablePercent: 30 }, null))
-    assert.deepEqual([warning.level, warning.reasons], ['strained', ['macOS 内存压力警告，可用 30%']])
+    assert.deepEqual([warning.level, warning.reasons], ['strained', ['macOS memory pressure warning, 30% available']])
     assert.equal(judge(mac({ pressure: 'normal' })).memory, 'ok')
   })
 
   test('the memory thresholds judge memory pressure (100 − available), as on every machine', () => {
     const h = judge(mac({ availablePercent: 10 }))
-    assert.deepEqual([h.level, h.reasons], ['strained', ['内存压力 90% ≥ 88%']])
+    assert.deepEqual([h.level, h.reasons], ['strained', ['memory pressure 90% ≥ 88%']])
     assert.equal(judge(mac({ availablePercent: 24 })).memory, 'busy')
     assert.equal(judge(mac({ availablePercent: 26 })).memory, 'ok', '74% pressure, and 78% RAM used, is fine')
   })
@@ -158,7 +158,7 @@ describe('memory on a machine that reports RAM in use (a Mac with Fleet Monitor 
   test('RAM in use at 90% or more is busy, and the setting moves it', () => {
     const full = mac({ used: 14.5 * GIB, app: 9 * GIB })
     const h = judge(full)
-    assert.deepEqual([h.level, h.reasons], ['busy', ['RAM 已用 91%（14.5 / 16 GB）≥ 90%']])
+    assert.deepEqual([h.level, h.reasons], ['busy', ['RAM 91% used (14.5 of 16 GB) ≥ 90%']])
     assert.equal(judge(full, { ramUsedBusyPercent: 95 }).memory, 'ok')
     assert.equal(judge(mac(), { ramUsedBusyPercent: 70 }).memory, 'busy', '78% used')
   })
@@ -192,16 +192,16 @@ describe('memory on a machine that reports RAM in use (a Mac with Fleet Monitor 
   })
 
   test('a reading in words, as alerts and "stopped answering" give it', () => {
-    assert.equal(memorySummary(mac({ used: 15.8 * GIB, pressure: 'critical', availablePercent: 4, swapUsed: 9.1 * GIB, swapTotal: 10 * GIB })), '内存压力危急，RAM 已用 15.8 / 16 GB，已用交换空间 9.1 GB')
-    assert.equal(memorySummary(mac()), '内存压力 45%，RAM 已用 12.5 / 16 GB，已用交换空间 1 GB')
-    assert.equal(memorySummary({ percent: 72, reliable: true, kind: 'pressure', total: 32 * GIB }), '内存压力 72%（共 32 GB）')
-    assert.equal(memorySummary({ percent: 99, reliable: false, kind: 'unavailable' }), '内存占用未知')
+    assert.equal(memorySummary(mac({ used: 15.8 * GIB, pressure: 'critical', availablePercent: 4, swapUsed: 9.1 * GIB, swapTotal: 10 * GIB })), 'memory pressure critical, 15.8 of 16 GB used, swap 9.1 GB')
+    assert.equal(memorySummary(mac()), 'memory pressure 45%, 12.5 of 16 GB used, swap 1 GB')
+    assert.equal(memorySummary({ percent: 72, reliable: true, kind: 'pressure', total: 32 * GIB }), 'memory pressure 72% of 32 GB')
+    assert.equal(memorySummary({ percent: 99, reliable: false, kind: 'unavailable' }), 'memory unknown')
   })
 
   test('sustained swap-outs with a quarter of RAM in swap are busy; less swap, or no sustained activity, is not', () => {
     const swapping = mac({ swapUsed: 4.2 * GIB, swapTotal: 5 * GIB, sustainedSwapOutsPerSec: 320 })
     const h = judge(swapping)
-    assert.deepEqual([h.level, h.reasons], ['busy', ['持续换出 5 MB/s 达 30 秒，已用交换空间 4.2 GB（≥ 4 GB，即 RAM 的四分之一）']])
+    assert.deepEqual([h.level, h.reasons], ['busy', ['swapping out 5 MB/s for 30 s with 4.2 GB of swap in use (≥ 4 GB, a quarter of RAM)']])
     assert.equal(judge(mac({ swapUsed: 3.9 * GIB, sustainedSwapOutsPerSec: 320 })).memory, 'ok', 'under a quarter of RAM in swap')
     assert.equal(judge(mac({ swapUsed: 6 * GIB, swapTotal: 7 * GIB, sustainedSwapOutsPerSec: null, swapOutsPerSec: 900 })).memory, 'ok', 'one busy interval is not sustained')
   })
@@ -209,19 +209,19 @@ describe('memory on a machine that reports RAM in use (a Mac with Fleet Monitor 
   test('the level is the worst rule, and the reasons are the rules at that level', () => {
     const many = judge(mac({ used: 15.1 * GIB, app: 9.6 * GIB, pressure: 'warning', availablePercent: 8, swapUsed: 6.2 * GIB, swapTotal: 7 * GIB, sustainedSwapOutsPerSec: 500 }))
     assert.equal(many.level, 'strained')
-    assert.deepEqual(many.reasons, ['macOS 内存压力警告，可用 8%', '内存压力 92% ≥ 88%'])
+    assert.deepEqual(many.reasons, ['macOS memory pressure warning, 8% available', 'memory pressure 92% ≥ 88%'])
     const both = memoryReasons(mac({ used: 15.1 * GIB, app: 9.6 * GIB, swapUsed: 6.2 * GIB, swapTotal: 7 * GIB, sustainedSwapOutsPerSec: 500 }), DEFAULT_HEALTH)
     assert.deepEqual(both, {
       level: 'busy',
-      reasons: ['RAM 已用 94%（15.1 / 16 GB）≥ 90%', '持续换出 7.8 MB/s 达 30 秒，已用交换空间 6.2 GB（≥ 4 GB，即 RAM 的四分之一）']
+      reasons: ['RAM 94% used (15.1 of 16 GB) ≥ 90%', 'swapping out 7.8 MB/s for 30 s with 6.2 GB of swap in use (≥ 4 GB, a quarter of RAM)']
     })
     assert.deepEqual(memoryReasons(null, DEFAULT_HEALTH), { level: null, reasons: [] })
   })
 
   test("Orca's reading of a Mac is called memory pressure; elsewhere it is worded as before", () => {
     const pressure = assessHealth({ online: true, cpu: { percent: 10, source: 'sampler' }, memory: { percent: 90, reliable: true, kind: 'pressure' } }, DEFAULT_HEALTH)
-    assert.deepEqual(pressure.reasons, ['内存压力 90% ≥ 88%'])
+    assert.deepEqual(pressure.reasons, ['memory pressure 90% ≥ 88%'])
     const linux = assessHealth({ online: true, cpu: { percent: 10, source: 'sampler' }, memory: { percent: 90, reliable: true } }, DEFAULT_HEALTH)
-    assert.deepEqual(linux.reasons, ['内存 90% ≥ 88%'])
+    assert.deepEqual(linux.reasons, ['memory 90% ≥ 88%'])
   })
 })

@@ -96,14 +96,14 @@ describe('resolveCli', () => {
   test('a setting that cannot run is an error, not silently skipped', () => {
     const r = resolveCli({ platform: 'darwin', override: '/nope/orca', resourcesPath: '/A/Resources' }, () => false)
     assert.equal(r.path, null)
-    assert.match(r.error ?? '', /无法运行设置中指定的 CLI/)
+    assert.match(r.error ?? '', /settings cannot be run/)
   })
 
   test('Windows: a setting that names a script is refused, since only an .exe runs without a shell', () => {
     for (const script of ['C:\\Tools\\run-orca.cmd', 'C:\\Tools\\ORCA.BAT']) {
       const r = resolveCli({ platform: 'win32', override: script, resourcesPath: 'C:\\Orca\\resources' }, () => true)
       assert.equal(r.path, null)
-      assert.match(r.error ?? '', /在 Windows 上，CLI 路径须指向 \.exe 文件/)
+      assert.match(r.error ?? '', /must be an \.exe on Windows/)
       assert.ok(r.error?.includes(script))
     }
     // orca.cmd itself means the orca.exe beside it, and elsewhere a .cmd is only a name.
@@ -114,7 +114,7 @@ describe('resolveCli', () => {
   test('nothing found says how to fix it', () => {
     const r = resolveCli({ platform: 'linux' }, () => false)
     assert.equal(r.path, null)
-    assert.match(r.error ?? '', /指定路径/)
+    assert.match(r.error ?? '', /set its path/)
   })
 })
 
@@ -232,7 +232,7 @@ describe('createProcessRunner (spawns the Node running these tests)', () => {
     const r = await run(['--version'])
     assert.ok(r.spawnError)
     const none = await createProcessRunner(() => null).run(['--version'])
-    assert.equal(none.spawnError, '找不到 Orca CLI')
+    assert.equal(none.spawnError, 'Orca CLI not found')
   })
 
   // A launcher that starts the real work as its own child and waits for it, as Windows' orca.exe

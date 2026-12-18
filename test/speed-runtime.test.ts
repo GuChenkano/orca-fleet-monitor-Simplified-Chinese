@@ -11,12 +11,288 @@ import { decodeSpeed, encodeSpeed, SPEED_MAX_CHARS, SPEED_PREFIX, SPEED_TTL } fr
 import { SpeedRuntime, speedSettings } from '../src/speed/runtime.ts'
 import type { Batch, Daily, Frame, Reading, ScanOptions } from '../src/speed/types.ts'
 import { runningWslHomes } from '../src/speed/wsl.ts'
+import { createEngine } from '../src/speed/engine.ts'
+import { setLanguage } from '../panel/i18n.mjs'
+
+setLanguage('zh-CN')
 
 const start = new Date(2026, 3, 8, 10, 30).getTime()
 const local = { id: 'local', kind: 'local', name: '台式机', online: true } as const
 const remote = { id: 'env-1', kind: 'remote', name: '小主机', online: true } as const
 const options = { speedEnabled: true, speedHistory: false, speedAccount: '组A' }
 const batch = (responses: Reading[] = []): Batch => ({ responses, agents: [], quotas: [], warnings: [] })
+
+test('配对按实际采样时间过期，缺测立即失效，空闲零、恢复和其他设备互不干扰', async () => {
+  let now = start
+  const offset = 3600_000
+  let input: Batch | null = batch()
+  const sender = new SpeedRuntime({ home: 'fake', directory: () => assert.fail(), createEngine,
+    createScanner: () => ({ async scan() {
+      if (!input) throw new Error('模拟扫描失败')
+      return input
+    } }) }, () => now + offset)
+  const receiver = runtime(() => now, async () => batch([reading('receiver', now)]))
+  await sender.configure({ ...options, speedShare: true })
+  await receiver.configure({ ...options, speedPaired: true })
+  const shown = entries(now)
+  const metric = () => receiver.overview(shown, now).machines[1]!
+  let seq = 0
+  const publish = () => {
+    const line = sender.publish('tx', ++seq)!
+    receiver.receive(remote.id, [{ line, ts: now + offset }], now + offset)
+    return line
+  }
+  now += 1500
+  const empty = decodeSpeed(publish())!
+  assert.equal(empty.time, start + offset, '缺测也应携带实际扫描时间，而不是发送时间')
+  assert.equal(empty.sent, now + offset)
+  assert.equal(empty.frame, null)
+  assert.equal(metric().state, 'unavailable')
+  assert.equal(metric().rate, null)
+  const sampled = now
+  input = batch([reading('sender', now + offset, 90)])
+  input.agents.push({ id: 'active', source: 'codex', project: '', model: 'test', phase: 'generating',
+    lastLineMs: now + offset, inFlightStartMs: now + offset })
+  await sender.tick()
+  now += 4500
+  const first = publish()
+  assert.equal(metric().rate, 30)
+  assert.equal(metric().requests, 1)
+  assert.deepEqual(metric().history!.t, [sampled])
+  assert.equal(receiver.overview(shown, now).machines[0]!.rate, 10)
+  now += 5000
+  publish()
+  assert.deepEqual(metric().history!.t, [sampled])
+  now = sampled + SPEED_TTL + 1
+  publish()
+  assert.equal(metric().state, 'stale')
+  assert.equal(metric().requests, null)
+  assert.equal(receiver.snapshot(remote.id, shown, now).hosts[1]!.online, false)
+  input = batch()
+  await sender.tick()
+  publish()
+  assert.deepEqual([metric().rate, metric().requests, metric().history!.t], [0, 0, [now]])
+  now += 1000
+  input = null
+  await sender.tick()
+  publish()
+  receiver.receive(remote.id, [{ line: first }], now + offset)
+  assert.equal(metric().state, 'unavailable')
+  assert.equal(metric().history, null)
+  assert.equal(receiver.snapshot(remote.id, shown, now).hosts[1]!.online, false)
+  now += 1000
+  input = batch([reading('recovered', now + offset, 45)])
+  await sender.tick()
+  publish()
+  assert.deepEqual(metric().history!.rate, [15])
+  await Promise.all([sender.stop(), receiver.stop()])
+})
+
+test('同批日志内先故障再恢复要断开曲线，旧包兼容；时差重估与重发不能延长样本寿命', async () => {
+  let now = start
+  const receiver = runtime(() => now, async () => batch())
+  await receiver.configure({ ...options, speedPaired: true })
+  const metric = () => receiver.overview(entries(now)).machines[1]!
+  const first = encodeSpeed(packet(now, 'initial')).line
+  const legacy = JSON.parse(first.slice(SPEED_PREFIX.length))
+  delete legacy.sent
+  receiver.receive(remote.id, [{ line: SPEED_PREFIX + JSON.stringify(legacy) }], now)
+  assert.deepEqual(metric().history!.t, [now])
+  const missing = encodeSpeed({ ...packet(now + 1000, 'broken', 2), frame: null })
+  now += 2000
+  const fresh = packet(now, 'recovery', 3)
+  receiver.receive(remote.id, [missing, encodeSpeed(fresh)], now)
+  assert.deepEqual(metric().history!.t, [now])
+  now += SPEED_TTL - 1000
+  receiver.receive(remote.id, [encodeSpeed({ ...fresh, frame: { ...fresh.frame, rate: 999 }, seq: 4, sentAt: now })], now - 1000)
+  assert.deepEqual(metric().history!.t, [fresh.now])
+  assert.equal(metric().rate, metric().history!.rate.at(-1), '重发不应替换图末对应的数字')
+  now += 1001
+  assert.equal(metric().state, 'stale')
+  receiver.receive(remote.id, [encodeSpeed({ ...fresh, seq: 5, sentAt: now, frame: null })], now - 1000)
+  assert.equal(metric().state, 'stale')
+  const earlierRun = { ...packet(now - 4000, 'earlier', 1), run: 'previous' }
+  receiver.receive(remote.id, [encodeSpeed(earlierRun)], now)
+  assert.equal(metric().state, 'stale', '较旧进程的日志不能覆盖较新的过期标记')
+  await receiver.stop()
+})
+
+test('配对时差重新估计超过相邻采样间隔，趋势按同一时差投影，慢扫描重发不续命', async () => {
+  let now = start
+  const receiver = runtime(() => now, async () => batch())
+  await receiver.configure({ ...options, speedPaired: true })
+  let seq = 0
+  const deliver = (sampled: number, sent: number, offset: number, rate: number) => {
+    now = start + sent
+    const p = packet(start + sampled, 'a', ++seq)
+    p.frame.rate = rate
+    p.frame.generating = rate / 5
+    receiver.receive(remote.id, [encodeSpeed({ ...p, sentAt: now })], now + offset)
+    return receiver.overview(entries(now)).machines[1]!
+  }
+  deliver(-5000, -4950, 0, 5)
+  deliver(0, 50, 0, 10)
+  const changed = deliver(1000, 5050, 1200, 20)
+  assert.deepEqual(changed.history!.rate, [5, 10, changed.rate])
+  assert.deepEqual(changed.history!.requests, [1, 2, changed.requests])
+  assert.deepEqual(changed.history!.t, [start - 6200, start - 1200, start - 200])
+  assert.deepEqual(deliver(1000, 10050, 0, 20).history, changed.history)
+  assert.equal(deliver(1000, 15050, 0, 20).state, 'stale')
+  await receiver.stop()
+})
+
+test('慢扫描只在完成时计算一帧，首页读数和图末同源，不重算整台设备快照', async () => {
+  let now = start
+  let frames = 0
+  const engine = createEngine()
+  const speed = new SpeedRuntime({ home: 'fake', directory: () => assert.fail(),
+    createEngine: () => ({ ...engine, frame(at) { frames++; return engine.frame(at) } }),
+    createScanner: () => ({ async scan() {
+      now += 4200
+      return batch([reading('slow', start, 90)])
+    } }) }, () => now)
+  await speed.configure(options)
+  const measured = frames
+  for (let i = 0; i < 4; i++) {
+    const item = speed.overview(entries(now), now).machines[0]!
+    assert.equal(item.rate, 0)
+    assert.deepEqual(item.history!.rate, [item.rate])
+    assert.deepEqual(item.history!.t, [start + 4200])
+    now += 1000
+  }
+  assert.equal(frames, measured)
+  await speed.stop()
+})
+
+test('慢扫描期间及完成后，详情同一秒的本机和远端峰值始终合并成一个峰', async () => {
+  let now = start, scans = 0
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  const run = (key: string) => new SpeedRuntime({ home: 'fake', directory: () => assert.fail(), createEngine,
+    createScanner: () => ({ async scan() {
+      if (key === 'local' && ++scans === 2) await pending
+      return batch([{ ...reading(key, start, 90), startMs: start - 1000 }])
+    } }) }, () => now)
+  const tx = run('peer'), rx = run('local')
+  await tx.configure({ ...options, speedShare: true })
+  await rx.configure({ ...options, speedPaired: true })
+  rx.receive(remote.id, [{ line: tx.publish('run', 1)! }], now)
+  const shown = entries(now)
+  const check = (index: number) => {
+    for (const host of ['local', remote.id, 'all']) {
+      const view = rx.snapshot(host, shown, now)
+      const peaks = view.series.flatMap((v, i) => v ? [[i, v]] : [])
+      assert.deepEqual(peaks, [[index, host === 'all' ? 180 : 90]], `${host} 的历史峰值不应随请求时间漂移`)
+    }
+  }
+  check(298)
+  now += 1000
+  const running = rx.tick()
+  try {
+    for (const seconds of [1, 5, 14]) {
+      now = start + seconds * 1000
+      await rx.tick()
+      check(298 - seconds)
+      assert.equal(rx.localFrame()!.rate, 30)
+      assert.deepEqual(rx.overview(shown).machines[0]!.history!.t, [start])
+    }
+    assert.equal(scans, 2)
+    now = start + 14_500
+  } finally { release(); await running }
+  check(284)
+  assert.equal(rx.localFrame()!.rate, 0)
+  await Promise.all([rx.stop(), tx.stop()])
+})
+
+test('跨整秒时详情同时移动实测与估算，补零不回写缓存、发布帧或延长有效期', async () => {
+  const sampledAt = start + 900
+  let now = sampledAt
+  const input = batch([{ ...reading('done', start, 90), startMs: start - 1000 }])
+  input.agents.push({ id: 'private-id', source: 'codex', project: '', model: 'model-1', phase: 'generating',
+    lastLineMs: sampledAt, inFlightStartMs: start })
+  const speed = new SpeedRuntime({ home: 'fake', directory: () => assert.fail(), createEngine,
+    createScanner: () => ({ scan: async () => input }) }, () => now)
+  await speed.configure({ ...options, speedShare: true })
+  const shown = entries(now)
+  for (const [elapsed, shift] of [[99, 0], [100, 1], [600, 1], [5100, 6], [SPEED_TTL, 15]] as const) {
+    now = sampledAt + elapsed
+    const view = speed.snapshot('local', shown, now)
+    const expected = Array<number>(300).fill(0)
+    expected[299 - shift] = 81
+    assert.deepEqual(view.estimated, expected)
+    expected[298 - shift] = 90
+    assert.deepEqual(view.series, expected)
+    assert.equal(view.rate, 57)
+  }
+  const packet = decodeSpeed(speed.publish('run', 1)!)!
+  assert.equal(packet.time, sampledAt)
+  assert.deepEqual(packet.frame!.series.slice(-2), [90, 81])
+  assert.deepEqual(packet.frame!.estimated.slice(-2), [0, 81])
+  now++
+  const expired = speed.snapshot('local', shown, now)
+  assert.equal(expired.sampled, false)
+  assert.ok(!expired.series.some(Boolean) && !expired.estimated.some(Boolean))
+  assert.equal(speed.localFrame(), null)
+  await speed.stop()
+})
+
+test('首页快照区分缺测、活跃请求、工具阶段、空闲、陈旧和离线，不读文件也不复用本机值', async () => {
+  let now = start
+  let scans = 0
+  let input = batch()
+  const speed = new SpeedRuntime({ home: 'fake', directory: () => assert.fail('不应访问历史文件'),
+    createEngine, createScanner: () => ({ async scan() { scans++; return input } }) }, () => now)
+  const shown = entries(now)
+  const metric = (id = 'local') => speed.overview(shown, now).machines.find(m => m.id === id)!
+  assert.equal(metric().state, 'disabled')
+  await speed.configure({ ...options, speedPaired: true })
+  assert.equal(metric().state, 'unavailable')
+  input = batch([reading('fresh', now, 90)])
+  input.agents.push({ id: 'private-id', source: 'codex', project: '', model: 'model-1',
+    phase: 'generating', lastLineMs: now, inFlightStartMs: now })
+  await speed.tick()
+  assert.equal(metric().state, 'ready')
+  assert.equal(metric().rate, 30)
+  assert.equal(metric().requests, 1)
+  assert.deepEqual(metric().history, { since: now, t: [now], rate: [30], requests: [1] })
+  assert.equal(metric('env-1').state, 'unavailable')
+  assert.equal(metric('env-1').rate, null)
+  const before = scans
+  for (let i = 0; i < 5; i++) metric()
+  assert.equal(scans, before, '快照不触发扫描')
+  assert.equal(metric().history!.t.length, 1, '重复读取不产生新的实测点')
+  now += 4000
+  input = { ...batch(), agents: input.agents.map(a => ({ ...a, phase: 'tools', inFlightStartMs: null })) }
+  await speed.tick()
+  assert.equal(metric().requests, 0, '工具阶段不算请求')
+  assert.equal(metric().rate, 0, '最近 3 秒没有输出归零')
+  assert.deepEqual(metric().history!.rate, [30, 0])
+  assert.deepEqual(metric().history!.requests, [1, 0])
+  const packetFrame = packet(now, 'remote-request')
+  packetFrame.frame.rate = 99
+  packetFrame.frame.generating = 3
+  packetFrame.frame.agents = Array.from({ length: 3 }, (_, i) => ({ id: `agent-${i}`, source: 'codex',
+    project: '', model: '', effort: '', phase: 'generating', rate: 33, score: null, provisional: false }))
+  const { line } = encodeSpeed(packetFrame)
+  speed.receive('env-1', [{ line }], now)
+  assert.equal(metric('env-1').state, 'ready')
+  assert.equal(metric('env-1').requests, 3)
+  assert.deepEqual(metric('env-1').history!.requests, [3])
+  assert.notEqual(metric('env-1').rate, metric().rate)
+  now += SPEED_TTL + 1
+  assert.equal(metric('env-1').state, 'stale')
+  assert.equal(metric('env-1').rate, null)
+  assert.equal(metric('env-1').history, null)
+  assert.equal(metric().state, 'stale', '本机扫描挂起不能永远看作新数据')
+  shown[1]!.state.online = false
+  assert.equal(metric('env-1').state, 'offline')
+  input = batch()
+  await speed.tick()
+  assert.equal(metric().state, 'ready')
+  assert.equal(metric().requests, 0)
+  assert.deepEqual(metric().history!.t, [now], '扫描恢复后重新收集，不跨过陈旧时间段')
+  await speed.stop()
+})
 
 function reading(key: string, endMs: number, output = 30, source = 'codex'): Reading {
   return { key, endMs, output, source, agentId: 'private-id', project: 'private-project', model: 'model-1',
@@ -212,11 +488,14 @@ test('paired machines use one copy of measured live intervals, latest aliases an
   const expired = speed.snapshot(remote.id, entries(now), now)
   assert.equal(expired.rate, 0)
   assert.equal(expired.hosts[1]?.online, false)
+  assert.equal(expired.sampled, false)
   assert.equal(speed.snapshot('all', entries(now), now).today.output, 30)
   assert.equal(speed.history('all', undefined, entries(now)).days.length, 1)
   const next = packet(now, 'other-response')
   next.account = '另一个别名'
   speed.receive(remote.id, [{ line: encodeSpeed(next).line }], now)
+  assert.equal(speed.snapshot('all', entries(now), now).rate, 10, '仅远端恢复，过期本机不得贡献速率')
+  await speed.tick()
   const reconnected = speed.snapshot('all', entries(now), now)
   assert.equal(reconnected.quotas.length, 2)
   assert.equal(reconnected.rate, 20)
@@ -241,7 +520,7 @@ test('paired wire projects only permitted fields, rejects injection and rotates 
   assert.ok(line.length <= SPEED_MAX_CHARS)
   assert.doesNotMatch(line, /Users|secret|sk-demo|script|raw-tool|raw-transcript|raw\/remote|unused/)
   const decoded = decodeSpeed(line)!
-  assert.equal(decoded.frame.agents[0]?.score, 1070)
+  assert.equal(decoded.frame!.agents[0]?.score, 1070)
   assert.ok(cursor > 0)
   const later = decodeSpeed(encodeSpeed({ ...p, cursor }).line)!
   assert.equal(later.days[0]!.date, p.history[cursor]!.date)
@@ -249,7 +528,7 @@ test('paired wire projects only permitted fields, rejects injection and rotates 
   assert.equal(decodeSpeed(SPEED_PREFIX + '['), null)
   assert.equal(decodeSpeed(line + 'x'.repeat(SPEED_MAX_CHARS)), null)
   const wire = JSON.parse(line.slice(SPEED_PREFIX.length))
-  for (const edit of [{ rate: -1 }, { share: '1' }, { tools: 2e20 }, { days: [['../../danger']] },
+  for (const edit of [{ sent: wire.t - 1 }, { sent: null }, { rate: -1 }, { share: '1' }, { tools: 2e20 }, { days: [['../../danger']] },
     { series: Array(301).fill(0) }, { agents: [['bad']] }, { quotas: [['codex', '<b>', 3, 0, null, start, null, null]] }]) {
     assert.equal(decodeSpeed(SPEED_PREFIX + JSON.stringify({ ...wire, ...edit })), null)
   }

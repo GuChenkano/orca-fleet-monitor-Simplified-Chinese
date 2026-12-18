@@ -3,15 +3,17 @@
 // type a search, pick a sort, open a row.
 //
 // Query: state=<one of STATES>, or machine=<id> [tab=activity] [install=open]; theme=light|dark;
-// fahrenheit=1 for the Temperatures in Fahrenheit setting
+// fahrenheit=1 for the Temperatures in Fahrenheit setting; lang=en|zh-CN (the panel's language)
 import { applyHealthContrast } from '../../panel/contrast.mjs'
 import { createFleetBinding } from '../../panel/fleet-binding.mjs'
+import { setLanguage } from '../../panel/i18n.mjs'
 import { mountFleetView } from '../../panel/view.mjs'
 import { sampleActivitySnapshot, sampleProcesses } from './activity-sample.mjs'
 import { STATES } from './activity-states.mjs'
 import { sampleSpeed } from './speed-sample.mjs'
 
 const params = new URLSearchParams(location.search)
+document.documentElement.lang = setLanguage(params.get('lang') ?? 'en')
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light'
 document.documentElement.classList.add(theme)
 applyHealthContrast()

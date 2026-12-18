@@ -60,12 +60,15 @@ export class Ledger {
   agents = new Map<string, Agent>()
   quotas: Quota[] = []
   warnings = new Set<string>()
+  // 只把解析器实际识别的会话算作来源。扫描器按文件比较此计数，不重读全文。
+  observations = 0
   account = ''
   sources?: string[]
   cutoff = 0
 
   observe(agent: Agent) {
     if (this.sources?.length && !this.sources.includes(agent.source)) return
+    if (Number.isFinite(agent.lastLineMs)) this.observations++
     const last = this.agents.get(agent.id)
     if (agent.lastLineMs >= this.cutoff && (!last || last.lastLineMs < agent.lastLineMs)) this.agents.set(agent.id, agent)
   }

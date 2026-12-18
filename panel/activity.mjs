@@ -57,6 +57,7 @@ import { frameOf } from './charts.mjs'
 import { h, s } from './dom.mjs'
 import { HISTORY_SLOTS, MAX_VOLUMES, SLOT_MS, toProcessList } from './fleet-binding.mjs'
 import { duration, size } from './format.mjs'
+import { t } from './i18n.mjs'
 
 /** Rows drawn before "Show all N", and again after "Show fewer". */
 export const FIRST_ROWS = 25
@@ -103,7 +104,7 @@ function tilesOf(machine, now) {
 }
 
 /** What the disk tile calls the machine's own disk when its list of disks left it out. */
-const STARTUP_DISK = '启动磁盘'
+const startupDisk = () => t('act.startupDisk')
 
 /** The disk tile's model: traffic over every disk, every volume the machine names, and the space
  *  a single tile shows: the main volume's, else the only volume's, else the machine's own disk
@@ -116,7 +117,7 @@ function diskOf(disk) {
   const ownTotal = finite(disk.totalBytes) && disk.totalBytes > 0 ? disk.totalBytes : null
   const ownUsed = finite(disk.usedBytes) && disk.usedBytes >= 0 && ownTotal !== null && disk.usedBytes <= ownTotal ? disk.usedBytes : null
   if (volumes.length > 0 && !volumes.some((v) => v.main) && ownTotal !== null && ownUsed !== null) {
-    volumes.unshift({ name: STARTUP_DISK, usedBytes: ownUsed, totalBytes: ownTotal, pct: (ownUsed / ownTotal) * 100, main: true })
+    volumes.unshift({ name: startupDisk(), usedBytes: ownUsed, totalBytes: ownTotal, pct: (ownUsed / ownTotal) * 100, main: true })
     // Eight rows at most, as a machine sends: the last named one gives way to it.
     volumes.splice(MAX_VOLUMES)
   }
@@ -142,7 +143,7 @@ function rowsOf(rows, now, share = null) {
     out.push({
       key,
       pid: r.pid,
-      name: r.name || `进程 ${r.pid}`,
+      name: r.name || t('act.processN', { pid: r.pid }),
       user: r.user || null,
       cpu: share === null || !finite(r.cpuPct) ? orNull(r.cpuPct) : Math.min(100, r.cpuPct / share),
       // A process a minute or two old may have no figure yet: absent, not zero.
@@ -225,9 +226,9 @@ export function toActivityModel({ machine, list, ui = { sort: 'cpu', query: '' }
   return {
     tabs,
     notice: older
-      ? `将 ${machine.name} 上的 Fleet Monitor 更新至 ${needs} 或更高版本，即可在此查看网络、磁盘和进程。`
+      ? t('act.noticeOlder', { name: machine.name, version: needs })
       : blocked
-        ? `${machine.name} 上的 Windows PowerShell 或性能计数器不可用。Fleet Monitor 无法读取进程，部分其他指标也可能缺失。`
+        ? t('act.noticeBlocked', { name: machine.name })
         : null,
     tiles,
     processes,
@@ -330,7 +331,7 @@ export function segControl(name, tab) {
       },
       label
     )
-  return h('div', { class: 'fm-seg', role: 'tablist', 'aria-label': name, 'data-key': 'seg' }, button('overview', '概览'), button('activity', '活动'))
+  return h('div', { class: 'fm-seg', role: 'tablist', 'aria-label': name, 'data-key': 'seg' }, button('overview', t('act.tabOverview')), button('activity', t('act.tabActivity')))
 }
 
 // --- the memory line (Overview) ----------------------------------------------------------------------
@@ -338,7 +339,19 @@ export function segControl(name, tab) {
 /** "3 min ago", "1h 5m ago". */
 function ageText(seconds) {
   const minutes = Math.floor(seconds / 60)
-  return minutes < 60 ? `${minutes}分钟前` : `${duration(seconds)} 前`
+  return minutes < 60 ? t('act.agoMinutes', { n: minutes }) : t('act.agoDuration', { duration: duration(seconds) })
+}
+
+/** A template's text with element placeholders ({name} → `nodes.name`) put in as nodes; empty
+ *  pieces are left out. Other placeholders are filled as text first. */
+function withNodes(template, nodes) {
+  const out = []
+  for (const piece of template.split(/(\{\w+\})/)) {
+    if (!piece) continue
+    const name = /^\{(\w+)\}$/.exec(piece)?.[1]
+    out.push(name && Object.hasOwn(nodes, name) ? nodes[name] : piece)
+  }
+  return out
 }
 
 /** "python3.12 is using 28.4 GB, more than any other process.", or, for a figure a minute old or
@@ -349,7 +362,14 @@ export function suggestLine(suggest) {
   return h(
     'div',
     { class: 'fm-suggest', 'data-key': 'suggest' },
-    h('p', {}, past ? `${ageText(suggest.ageSec)}，` : '', h('strong', {}, suggest.name), ' 内存占用最高（', h('strong', {}, size(suggest.memory)), '）')
+    h(
+      'p',
+      {},
+      withNodes(past ? t('act.suggestPast', { ago: ageText(suggest.ageSec) }) : t('act.suggestNow'), {
+        name: h('strong', {}, suggest.name),
+        size: h('strong', {}, size(suggest.memory))
+      })
+    )
   )
 }
 
@@ -402,7 +422,7 @@ function networkTile(net) {
   const top = values.length > 0 ? Math.max(...values) * 1.15 : 0
   return tile({
     key: 'network',
-    label: '网络',
+    label: t('act.network'),
     figure: h('span', { class: 'fm-big' }, arrowDown(11), down.n, down.unit ? h('span', { class: 'fm-unit fm-unit--sp' }, down.unit) : null),
     sub: [arrowUp(9), up.text],
     slot: sparkSlot(
@@ -411,12 +431,12 @@ function networkTile(net) {
       frameOf(scaleTrend(net.upTrend, top), net.now, WINDOW_MS),
       // The peak of the readings themselves, not of a minute's mean.
       net.downPeak !== null
-        ? `最近 30 分钟网络下载峰值：${rate(net.downPeak).text}`
+        ? t('act.networkPeakDown', { rate: rate(net.downPeak).text })
         : net.upPeak !== null
-          ? `最近 30 分钟网络上传峰值：${rate(net.upPeak).text}`
-          : '最近 30 分钟暂无网络数据'
+          ? t('act.networkPeakUp', { rate: rate(net.upPeak).text })
+          : t('act.networkNoHistory')
     ),
-    aria: `网络：下载 ${down.text}，上传 ${up.text}`
+    aria: t('act.networkAria', { down: down.text, up: up.text })
   })
 }
 
@@ -426,8 +446,14 @@ const diskTone = (pct) => (pct >= 95 ? 'strained' : pct >= 90 ? 'busy' : 'ok')
 /** One disk: the Disk tile, named after its volume where the machine names it. Several: one wide
  *  Disks tile with a row per volume. Traffic is over every disk together either way. */
 function diskTile(disk) {
-  const parts = [disk.readBps !== null ? `读 ${rate(disk.readBps).text}` : null, disk.writeBps !== null ? `写 ${rate(disk.writeBps).text}` : null].filter(Boolean)
-  const spoken = [disk.readBps !== null ? `读取 ${rate(disk.readBps).text}` : null, disk.writeBps !== null ? `写入 ${rate(disk.writeBps).text}` : null].filter(Boolean)
+  const parts = [
+    disk.readBps !== null ? t('act.diskRead', { rate: rate(disk.readBps).text }) : null,
+    disk.writeBps !== null ? t('act.diskWrite', { rate: rate(disk.writeBps).text }) : null
+  ].filter(Boolean)
+  const spoken = [
+    disk.readBps !== null ? t('act.diskReading', { rate: rate(disk.readBps).text }) : null,
+    disk.writeBps !== null ? t('act.diskWriting', { rate: rate(disk.writeBps).text }) : null
+  ].filter(Boolean)
   if (disk.volumes.length > 1) return disksTile(disk, parts, spoken)
   if (disk.totalBytes === null || disk.usedBytes === null) return null
   const pct = (disk.usedBytes / disk.totalBytes) * 100
@@ -435,12 +461,17 @@ function diskTile(disk) {
   const name = disk.volumes[0]?.name ?? null
   return tile({
     key: 'disk',
-    label: name ? ['磁盘', h('span', { class: 'fm-vol-name', title: name }, `· ${name}`)] : '磁盘',
+    label: name ? [t('act.disk'), h('span', { class: 'fm-vol-name', title: name }, `· ${name}`)] : t('act.disk'),
     tone: diskTone(pct),
     figure: bigPct(pct),
     sub: space,
     slot: meter(pct, parts.join(' · ')),
-    aria: `磁盘${name ? ` ${name}` : ''}：已用 ${pctText(pct)}%，${space}${spoken.length > 0 ? `；${spoken.join('，')}` : ''}`
+    aria: t(name ? 'act.diskAriaNamed' : 'act.diskAria', {
+      name,
+      pct: pctText(pct),
+      space,
+      traffic: spoken.length > 0 ? t('act.diskTraffic', { list: spoken.join(t('punct.comma')) }) : ''
+    })
   })
 }
 
@@ -452,7 +483,7 @@ function disksTile(disk, parts, spoken) {
     return h(
       'li',
       { class: 'fm-vol', data: { tone: diskTone(v.pct) }, 'data-key': `vol:${i}` },
-      h('span', { class: 'fm-sr' }, `${v.name}：已用 ${pctText(v.pct)}%，${space}`),
+      h('span', { class: 'fm-sr' }, t('act.volumeAria', { name: v.name, pct: pctText(v.pct), space })),
       h(
         'span',
         { class: 'fm-vol-row', 'aria-hidden': 'true' },
@@ -465,8 +496,8 @@ function disksTile(disk, parts, spoken) {
   })
   return h(
     'div',
-    { class: 'fm-metric fm-tile fm-tile--wide fm-disks', data: { tone: 'ok' }, role: 'group', 'aria-label': `磁盘${spoken.length > 0 ? `：${spoken.join('，')}` : ''}`, 'data-key': 'tile:disk' },
-    h('span', { class: 'fm-disks-head', 'aria-hidden': 'true' }, h('span', { class: 'fm-metric-label' }, '磁盘'), parts.length > 0 ? h('span', { class: 'fm-tile-cap' }, parts.join(' · ')) : null),
+    { class: 'fm-metric fm-tile fm-tile--wide fm-disks', data: { tone: 'ok' }, role: 'group', 'aria-label': spoken.length > 0 ? t('act.disksAria', { list: spoken.join(t('punct.comma')) }) : t('act.disks'), 'data-key': 'tile:disk' },
+    h('span', { class: 'fm-disks-head', 'aria-hidden': 'true' }, h('span', { class: 'fm-metric-label' }, t('act.disks')), parts.length > 0 ? h('span', { class: 'fm-tile-cap' }, parts.join(' · ')) : null),
     h('ul', { class: 'fm-vols' }, rows)
   )
 }
@@ -478,38 +509,39 @@ function gpuTile(gpu) {
     key: 'gpu',
     label: 'GPU',
     figure: bigPct(gpu.pct),
-    sub: `峰值 ${pctText(peak)}%`,
+    sub: t('act.gpuPeak', { peak: pctText(peak) }),
     slot: sparkSlot(
       'gpu',
       frameOf(gpu.trend, gpu.now, WINDOW_MS),
       null,
-      avg === null ? '最近 30 分钟暂无 GPU 数据' : `GPU 最近 30 分钟：平均 ${pctText(avg)}%，峰值 ${pctText(peak)}%`
+      avg === null ? t('act.gpuNoHistory') : t('act.gpuHistory', { avg: pctText(avg), peak: pctText(peak) })
     ),
-    aria: `GPU：${pctText(gpu.pct)}%，峰值 ${pctText(peak)}%`
+    aria: t('act.gpuAria', { pct: pctText(gpu.pct), peak: pctText(peak) })
   })
 }
 
-const BATTERY_WORD = { charging: '充电中', discharging: '电池供电', charged: '已充满', 'not-charging': '未充电' }
+const BATTERY_KEY = { charging: 'act.batteryCharging', discharging: 'act.batteryDischarging', charged: 'act.batteryCharged', 'not-charging': 'act.batteryNotCharging' }
+const batteryWord = (state) => (BATTERY_KEY[state] ? t(BATTERY_KEY[state]) : undefined)
 
 function batteryTile(b) {
   const time = b.minutes !== null && b.minutes > 0 ? duration(b.minutes * 60) : null
   const watts = b.watts !== null ? `${Math.round(b.watts)} W` : null
   const caption =
     b.state === 'charging'
-      ? [time ? `距充满 ${time}` : null, watts]
+      ? [time ? t('act.batteryToFull', { time }) : null, watts]
       : b.state === 'discharging'
-        ? [time ? `剩余 ${time}` : null, watts]
-        : ['电源适配器']
+        ? [time ? t('act.batteryLeft', { time }) : null, watts]
+        : [t('act.batteryAdapter')]
   const text = caption.filter(Boolean).join(' · ')
   const tone = b.state === 'discharging' ? (b.pct <= 10 ? 'critical' : b.pct <= 20 ? 'busy' : 'ok') : 'ok'
   return tile({
     key: 'battery',
-    label: '电池',
+    label: t('act.battery'),
     tone,
     figure: bigPct(b.pct),
-    sub: BATTERY_WORD[b.state],
+    sub: batteryWord(b.state),
     slot: meter(b.pct, text),
-    aria: `电池：${pctText(b.pct)}%，${BATTERY_WORD[b.state]}${text ? `，${text}` : ''}`
+    aria: t(text ? 'act.batteryAriaMore' : 'act.batteryAria', { pct: pctText(b.pct), state: batteryWord(b.state), text })
   })
 }
 
@@ -520,14 +552,14 @@ export function tilesSection(tiles) {
   const disk = tiles.disk ? diskTile(tiles.disk) : null
   // Several volumes make one wide tile: it goes after the small ones, which then pair up.
   const wide = disk !== null && tiles.disk.volumes.length > 1
-  if (tiles.network) out.push(networkTile(tiles.network)), names.push('网络')
-  if (disk && !wide) out.push(disk), names.push('磁盘')
-  if (tiles.gpu) out.push(gpuTile(tiles.gpu)), names.push('GPU')
-  if (tiles.battery) out.push(batteryTile(tiles.battery)), names.push('电池')
-  if (disk && wide) out.push(disk), names.push('磁盘')
+  if (tiles.network) out.push(networkTile(tiles.network)), names.push(t('act.tilesNetwork'))
+  if (disk && !wide) out.push(disk), names.push(t('act.tilesDisk'))
+  if (tiles.gpu) out.push(gpuTile(tiles.gpu)), names.push(t('act.tilesGpu'))
+  if (tiles.battery) out.push(batteryTile(tiles.battery)), names.push(t('act.tilesBattery'))
+  if (disk && wide) out.push(disk), names.push(t('act.tilesDisks'))
   if (out.length === 0) return null
-  const label = names.join('、')
-  return h('section', { class: 'fm-section fm-tiles', 'aria-label': label, 'data-key': 'tiles' }, out)
+  const label = names.join(t('punct.comma'))
+  return h('section', { class: 'fm-section fm-tiles', 'aria-label': label.charAt(0).toUpperCase() + label.slice(1), 'data-key': 'tiles' }, out)
 }
 
 // --- the list: order, search, the cut ---------------------------------------------------------------
@@ -566,26 +598,35 @@ export function matchRows(rows, query) {
 
 // --- the Processes card -------------------------------------------------------------------------------
 
-const SORT_LABEL = { cpu: 'CPU', memory: '内存', energy: '能耗', name: '名称' }
-/** What the live region says after the sort changes. */
-export const SORT_SPOKEN = {
-  cpu: '已按 CPU 使用率从高到低排序',
-  memory: '已按内存占用从高到低排序',
-  energy: '已按能耗影响从高到低排序',
-  name: '已按名称从 A 到 Z 排序'
-}
-/** The CPU column's label: a process's CPU is percent of one core, so 100% is one core busy. */
-export const CPU_HEAD = '单核 %'
+const SORT_LABEL = { cpu: 'act.sortCpu', memory: 'act.sortMemory', energy: 'act.sortEnergy', name: 'act.sortName' }
+/** What the live region says after the sort changes, in the language in use when read. */
+export const SORT_SPOKEN = Object.freeze({
+  get cpu() {
+    return t('act.sortedCpu')
+  },
+  get memory() {
+    return t('act.sortedMemory')
+  },
+  get energy() {
+    return t('act.sortedEnergy')
+  },
+  get name() {
+    return t('act.sortedName')
+  }
+})
+/** The CPU column's label, in English (the panel says it with t('act.cpuHead')): a process's CPU is
+ *  percent of one core, so 100% is one core busy. */
+export const CPU_HEAD = '% of core'
 /** On Windows: a share of the whole computer, as Task Manager labels it. */
 export const CPU_HEAD_COMPUTER = 'CPU'
 /** How a row's CPU is said, after its figure. */
-const cpuOf = (p) => (p.cpuScale === 'computer' ? '整机' : '单核')
+const cpuOf = (p) => (p.cpuScale === 'computer' ? t('act.ofComputer') : t('act.ofCore'))
 
 /** "8 processes match chrome". */
 export function matchesSpoken(count, query) {
   const q = query.trim()
-  if (count === 0) return `没有匹配“${q}”的进程`
-  return `${count} 个进程匹配“${q}”`
+  if (count === 0) return t('act.matchesNone', { query: q })
+  return t('act.matches', { count, query: q })
 }
 
 function countText(p, matches) {
@@ -594,11 +635,11 @@ function countText(p, matches) {
   // A top list, or this computer's list cut at the answer's size: the count says how many are
   // listed, so it agrees with "Show all N".
   if (p.top || p.truncated) {
-    if (searching) return `${matches} / ${p.listed}`
-    return p.total !== null && p.total > p.listed ? `前 ${p.listed} / ${p.total}` : `前 ${p.listed}`
+    if (searching) return t('act.countOf', { matches, total: p.listed })
+    return p.total !== null && p.total > p.listed ? t('act.countTopOf', { listed: p.listed, total: p.total }) : t('act.countTop', { listed: p.listed })
   }
   const total = p.total ?? p.listed
-  return searching ? `${matches} / ${total}` : String(total)
+  return searching ? t('act.countOf', { matches, total }) : String(total)
 }
 
 function toolbar(p) {
@@ -613,14 +654,14 @@ function toolbar(p) {
       h('input', {
         type: 'search',
         class: 'fm-search-input',
-        placeholder: '搜索',
-        'aria-label': '搜索进程',
+        placeholder: t('act.search'),
+        'aria-label': t('act.searchProcesses'),
         autocomplete: 'off',
         spellcheck: 'false',
         'data-input': 'search'
       }),
       p.query
-        ? h('button', { type: 'button', class: 'fm-icon-btn fm-ghost fm-search-clear', 'data-action': 'clear-search', 'aria-label': '清空搜索', title: '清空搜索' }, iconClear())
+        ? h('button', { type: 'button', class: 'fm-icon-btn fm-ghost fm-search-clear', 'data-action': 'clear-search', 'aria-label': t('act.clearSearch'), title: t('act.clearSearch') }, iconClear())
         : null
     ),
     h(
@@ -629,8 +670,8 @@ function toolbar(p) {
       iconSort(),
       h(
         'select',
-        { class: 'fm-sort-select', 'aria-label': '排序依据', title: '排序依据', 'data-input': 'sort' },
-        sorts.map((key) => h('option', { value: key, selected: key === p.sort }, SORT_LABEL[key]))
+        { class: 'fm-sort-select', 'aria-label': t('act.sortBy'), title: t('act.sortBy'), 'data-input': 'sort' },
+        sorts.map((key) => h('option', { value: key, selected: key === p.sort }, t(SORT_LABEL[key])))
       ),
       iconCaret()
     )
@@ -642,39 +683,39 @@ function head(p) {
   return h(
     'div',
     { class: 'fm-proc-head', 'aria-hidden': 'true', 'data-key': 'proc-head' },
-    h('span', { class: key('name') }, '名称'),
+    h('span', { class: key('name') }, t('act.colName')),
     h('span', { class: 'fm-proc-hint' }),
     h(
       'span',
       {
         class: ['fm-proc-cpu', key('cpu') ?? (p.sort === 'name' ? 'is-key' : null)],
-        title: p.cpuScale === 'computer' ? '与任务管理器一致，按整机计算。100% 表示所有核心满载。' : '以单核为 100%。若一个进程占满四个核心，则显示 400%。'
+        title: p.cpuScale === 'computer' ? t('act.cpuTitleComputer') : t('act.cpuTitleCore')
       },
-      p.cpuScale === 'computer' ? CPU_HEAD_COMPUTER : CPU_HEAD
+      p.cpuScale === 'computer' ? t('act.cpuHeadComputer') : t('act.cpuHead')
     ),
-    p.energy ? h('span', { class: ['fm-proc-energy', key('energy')] }, '能耗') : null,
-    h('span', { class: ['fm-proc-mem', key('memory')] }, '内存')
+    p.energy ? h('span', { class: ['fm-proc-energy', key('energy')] }, t('act.colEnergy')) : null,
+    h('span', { class: ['fm-proc-mem', key('memory')] }, t('act.colMemory'))
   )
 }
 
 /** A row's accessible name: complete at every width, whatever columns show. */
 function rowLabel(r, p) {
-  const parts = [r.name, `CPU ${procCpu(r.cpu)}（${cpuOf(p)}）`]
-  if (p.energy && p.sort === 'energy') parts.push(`能耗影响 ${energyText(r.energy)}`)
-  parts.push(`内存 ${size(r.memory)}`)
-  return parts.join('，')
+  const parts = [r.name, t('act.rowCpu', { cpu: procCpu(r.cpu), of: cpuOf(p) })]
+  if (p.energy && p.sort === 'energy') parts.push(t('act.rowEnergy', { energy: energyText(r.energy) }))
+  parts.push(t('act.rowMemory', { size: size(r.memory) }))
+  return parts.join(t('punct.comma'))
 }
 
 const moreId = (r) => `fm-proc-more-${r.key.replace(/[^0-9]/g, '-')}`
 
 function rowFacts(r, p) {
   const facts = [
-    { k: 'CPU', v: `${procCpu(r.cpu)}（${cpuOf(p)}）`, cls: 'fm-fact--cpu' },
-    { k: '内存', v: size(r.memory), cls: 'fm-fact--mem' },
-    p.energy ? { k: '能耗影响', v: energyText(r.energy), cls: 'fm-fact--energy' } : null,
+    { k: 'CPU', v: t('act.factCpu', { cpu: procCpu(r.cpu), of: cpuOf(p) }), cls: 'fm-fact--cpu' },
+    { k: t('act.factMemory'), v: size(r.memory), cls: 'fm-fact--mem' },
+    p.energy ? { k: t('act.factEnergy'), v: energyText(r.energy), cls: 'fm-fact--energy' } : null,
     { k: 'PID', v: String(r.pid) },
-    r.user ? { k: '用户', v: r.user } : null,
-    r.runningSec !== null ? { k: '已运行', v: duration(r.runningSec) } : null
+    r.user ? { k: t('act.factUser'), v: r.user } : null,
+    r.runningSec !== null ? { k: t('act.factRunning'), v: duration(r.runningSec) } : null
   ].filter(Boolean)
   return h(
     'dl',
@@ -710,7 +751,7 @@ function procRow(r, p, open, tabStop) {
     open
       ? h(
           'div',
-          { class: 'fm-proc-more', role: 'region', id: moreId(r), 'aria-label': `${r.name}，进程 ${r.pid}` },
+          { class: 'fm-proc-more', role: 'region', id: moreId(r), 'aria-label': t('act.rowRegion', { name: r.name, pid: r.pid }) },
           r.command ? h('p', { class: 'fm-proc-cmd', title: r.command }, r.command) : null,
           rowFacts(r, p)
         )
@@ -722,7 +763,7 @@ function skeleton(p) {
   const widths = ['46%', '72%', '38%', '58%', '64%', '42%', '52%', '34%']
   return h(
     'div',
-    { class: 'fm-proc-skel fm-skel', role: 'status', 'aria-label': '正在加载进程', 'data-key': 'proc-skel' },
+    { class: 'fm-proc-skel fm-skel', role: 'status', 'aria-label': t('act.loading'), 'data-key': 'proc-skel' },
     widths.map((width) =>
       h(
         'div',
@@ -745,21 +786,21 @@ function skeleton(p) {
  */
 export function processesSection(p, { shown, matches, open, tabStop, machineName, announce, since }) {
   const query = p.query.trim()
-  const nodes = [h('div', { class: 'fm-proc-top', 'data-key': 'proc-top' }, h('h2', {}, '进程'), h('span', { class: 'fm-sub' }, countText(p, matches)), toolbar(p))]
+  const nodes = [h('div', { class: 'fm-proc-top', 'data-key': 'proc-top' }, h('h2', {}, t('act.processes')), h('span', { class: 'fm-sub' }, countText(p, matches)), toolbar(p))]
   if (p.state === 'loading') {
     nodes.push(h('div', { class: 'fm-proc-list', 'data-key': 'proc-loading' }, head(p), skeleton(p)))
   } else if (p.state === 'blocked') {
-    nodes.push(h('p', { class: 'fm-note', 'data-key': 'proc-blocked' }, '本机 Windows PowerShell 或性能计数器不可用，无法读取进程列表。每小时重试一次。'))
+    nodes.push(h('p', { class: 'fm-note', 'data-key': 'proc-blocked' }, t('act.blocked')))
   } else if (p.state === 'failed') {
-    nodes.push(h('p', { class: 'fm-note', 'data-key': 'proc-failed' }, '暂时无法读取进程列表，几秒后将自动重试。'))
+    nodes.push(h('p', { class: 'fm-note', 'data-key': 'proc-failed' }, t('act.failed')))
   } else if (query && matches === 0) {
     nodes.push(
       h(
         'div',
         { class: 'fm-proc-empty', role: 'status', 'data-key': 'proc-empty' },
-        h('h3', {}, `没有匹配“${query}”的进程`),
-        h('p', {}, p.top ? `仅列出 ${machineName} 上最活跃的 ${p.listed} 个进程。你查找的进程可能仍在运行。` : '可按进程名称或 PID 搜索。'),
-        h('button', { type: 'button', class: 'fm-btn fm-ghost', 'data-action': 'clear-search' }, '清空搜索')
+        h('h3', {}, t('act.emptyTitle', { query })),
+        h('p', {}, p.top ? t('act.emptyTop', { machine: machineName, listed: p.listed }) : t('act.emptySearched')),
+        h('button', { type: 'button', class: 'fm-btn fm-ghost', 'data-action': 'clear-search' }, t('act.clearSearch'))
       )
     )
   } else {
@@ -770,27 +811,26 @@ export function processesSection(p, { shown, matches, open, tabStop, machineName
         head(p),
         h(
           'ul',
-          { class: 'fm-procs', role: 'list', 'aria-label': '进程', 'data-key': 'procs' },
+          { class: 'fm-procs', role: 'list', 'aria-label': t('act.processes'), 'data-key': 'procs' },
           shown.map((r) => procRow(r, p, r.key === open, r.key === tabStop))
         )
       )
     )
     // One footer either way, so the button keeps its place (and the keyboard's focus) when pressed.
     if (shown.length < matches) {
-      nodes.push(h('div', { class: 'fm-proc-foot', 'data-key': 'proc-foot' }, h('button', { type: 'button', class: 'fm-foot-link', 'data-action': 'show-all' }, `显示全部 ${matches} 个进程`)))
+      nodes.push(h('div', { class: 'fm-proc-foot', 'data-key': 'proc-foot' }, h('button', { type: 'button', class: 'fm-foot-link', 'data-action': 'show-all' }, t('act.showAll', { count: matches }))))
     } else if (matches > FIRST_ROWS) {
-      nodes.push(h('div', { class: 'fm-proc-foot', 'data-key': 'proc-foot' }, h('button', { type: 'button', class: 'fm-foot-link', 'data-action': 'show-fewer' }, '收起')))
+      nodes.push(h('div', { class: 'fm-proc-foot', 'data-key': 'proc-foot' }, h('button', { type: 'button', class: 'fm-foot-link', 'data-action': 'show-fewer' }, t('act.showFewer'))))
     }
   }
   if (p.state === 'ready' && !p.top && p.truncated) {
-    nodes.push(h('p', { class: 'fm-note fm-proc-note', 'data-key': 'proc-note' }, `本机进程数量超出单次返回上限，仅列出最活跃的 ${p.listed} 个进程。`))
+    nodes.push(h('p', { class: 'fm-note fm-proc-note', 'data-key': 'proc-note' }, t('act.truncated', { listed: p.listed })))
   }
   if (p.state === 'ready' && p.top) {
-    const template = `${machineName} 仅发送内存或 CPU 占用靠前的 ${p.listed} 个进程，并非完整列表。`
     nodes.push(
       p.takenAt === null
-        ? h('p', { class: 'fm-note fm-proc-note', 'data-key': 'proc-note' }, template)
-        : since('p', { class: 'fm-note fm-proc-note', 'data-key': 'proc-note' }, `${template}{ago}更新。`, p.takenAt)
+        ? h('p', { class: 'fm-note fm-proc-note', 'data-key': 'proc-note' }, t('act.topNote', { machine: machineName, listed: p.listed }))
+        : since('p', { class: 'fm-note fm-proc-note', 'data-key': 'proc-note' }, t('act.topNoteUpdated', { machine: machineName, listed: p.listed }), p.takenAt)
     )
   }
   nodes.push(h('p', { class: 'fm-sr', role: 'status', 'aria-live': 'polite', 'data-key': 'proc-status' }, announce))
@@ -798,7 +838,7 @@ export function processesSection(p, { shown, matches, open, tabStop, machineName
     'section',
     {
       class: 'fm-section fm-procs-card',
-      'aria-label': '进程',
+      'aria-label': t('act.processes'),
       'aria-busy': p.state === 'loading' ? 'true' : null,
       data: { sort: p.sort, energy: p.energy ? '' : null },
       'data-key': 'procs-card'

@@ -2,7 +2,7 @@
 // MachineState (src/model.ts) plus its history in columns; toFleet() turns a view into the
 // panel's model, shaped like the design's sample FLEET object.
 import type { CliInfo, FleetMode, FleetThresholds, HealthLevel, HealthThresholds, HistoryColumns, MachineView, ProcessList } from '../src/model.ts'
-import type { SpeedView } from '../src/speed/types.ts'
+import type { SpeedView, SpeedOverview } from '../src/speed/types.ts'
 
 export const HEARTBEAT_MS: number
 export const HISTORY_SLOTS: number
@@ -49,6 +49,8 @@ export type FleetBinding = {
    *  returns a function that stops it. */
   watchProcesses(id: string, listener: (answer: ProcessList | { state: 'error'; error: string; machineId: string }) => void, options?: { intervalMs?: number }): () => void
   watchSpeed(host: string, listener: (view: SpeedView | null) => void): () => void
+  watchSpeedOverview(listener: (view: SpeedOverview | null) => void): () => void
+  changeRemote(id: string, key: string, action: 'enable' | 'grant' | 'revoke' | 'reconnect'): Promise<boolean>
   openSpeed(): Promise<{ opened: boolean }>
   /** Calls `listener` at once with the current view, then after every change. */
   subscribe(listener: (view: FleetView) => void): () => void
@@ -63,6 +65,9 @@ export type FleetBindingOptions = {
   onVisibilityChange?: (handler: () => void) => () => void
   /** This frame's clock; Date.now when not given. */
   now?: () => number
+  /** Orca's UI language (the frame's `orca.locale`), passed to the worker with each snapshot and
+   *  heartbeat, which cannot read it itself; nothing is passed without one. */
+  locale?: () => string | null | undefined
 }
 
 export type FleetOrca = {
@@ -207,6 +212,14 @@ export type MachineModel = {
     newest: string | null
     newestOn: string | null
     update: string | null
+  } | null
+  /** The version of Orca it runs, last known; null while not known. `outdated` when another
+   *  machine runs a newer one: `newest`, on `newestOn`. */
+  orcaVersion: {
+    version: string
+    outdated: boolean
+    newest: string | null
+    newestOn: string | null
   } | null
   lastKnown: { cpuPct: number | null; memPct: number | null }
   /** Network, disk, GPU and battery (1.2): each null unless the machine is online and is this Mac

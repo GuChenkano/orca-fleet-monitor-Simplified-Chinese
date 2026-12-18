@@ -15,7 +15,7 @@ export const BEACON_PREFIX = 'FLEETMON1 '
 export const BEACON_VERSION = 1
 /** Orca cuts a worker log line at 8192 characters without saying so; stay well under that. */
 export const BEACON_MAX_CHARS = 4096
-export const BEACON_INTERVAL_MS = 5_000
+export { BEACON_INTERVAL_MS } from './cadence.ts'
 /** A beacon older than this many intervals is stale. */
 export const BEACON_STALE_INTERVALS = 3
 const TEXT_LIMIT = 96

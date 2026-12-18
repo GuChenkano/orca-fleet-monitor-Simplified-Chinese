@@ -1,3 +1,4 @@
+import { t } from '../i18n.mjs'
 import { h, s, morphChildren } from '../dom.mjs'
 import { compact, heatColor, nextTitle, palette, rateText, sourceInfo, time, titles, traffic } from './metrics.mjs'
 import { vehicles } from './vehicles.mjs'
@@ -38,8 +39,8 @@ export function setupGauge(root) {
     root.style.setProperty('--pace', `${1.4 - heat * 1.15}s`)
     title = nextTitle(host === selected ? title : null, rate, settings.redline, now)
     host = selected
-    const [key, label] = titles[title.index]
-    root.querySelector('#tier').textContent = label
+    const [key, titleKey] = titles[title.index]
+    root.querySelector('#tier').textContent = t(titleKey)
     root.querySelector('#gauge').classList.toggle('parked', !title.index)
     if (key !== vehicle.dataset.key && (title.index || !vehicle.dataset.key)) {
       vehicle.dataset.key = key
@@ -130,7 +131,7 @@ export function setupPlot(plot) {
     const i = Math.round((fraction ?? 1) * last)
     const x = i / last * 100
     const value = rateText(values[i])
-    const estimate = estimated[i] > 0 ? `（含估算 ${rateText(estimated[i], false)}）` : ''
+    const estimate = estimated[i] > 0 ? t('speed.includesEstimate', { v0: rateText(estimated[i], false) }) : ''
     const text = `${time(now - (last - i) * 1000, true)} · ${value}${estimate}`
     plot.setAttribute('aria-valuenow', i)
     plot.setAttribute('aria-valuetext', text)
@@ -178,13 +179,13 @@ export function setupPlot(plot) {
     find('estimate-fill').setAttribute('d', data.band)
     peakLine.hidden = !peak
     peakLine.style.top = `${Math.max(16, 96 - 80 * peak / data.top)}px`
-    peakLine.textContent = `${peak > data.top ? '↑ ' : ''}峰值 ${rateText(peak, false)}`
+    peakLine.textContent = t('speed.peakValue', { v0: peak > data.top ? '↑ ' : '', v1: rateText(peak, false) })
     read(position)
   }
 }
 
 export function drawNetwork(root, net) {
-  for (const [key, arrow, label] of [['rx', '↓', '下载'], ['tx', '↑', '上传']]) {
+  for (const [key, arrow, label] of [['rx', '↓', t('speed.download')], ['tx', '↑', t('speed.upload')]]) {
     const output = root.querySelector(`#${key}`)
     const speed = traffic(net?.[key])
     output.textContent = `${arrow} ${speed}`

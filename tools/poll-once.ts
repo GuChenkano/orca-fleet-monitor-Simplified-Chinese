@@ -6,8 +6,8 @@
 //     /Applications/Orca.app/Contents/MacOS/Orca tools/poll-once.ts
 //
 // Names, ids, hostnames and workspace names are replaced with placeholders unless --show-names
-// is given. Only read-only CLI commands run: environment list, diagnostics memory, plugin list,
-// plugin logs.
+// is given. Only read-only CLI commands run: environment list, host list, diagnostics memory,
+// plugin list, plugin logs, status.
 import os from 'node:os'
 import { createProcessRunner, resolveCli, workerCliEnvironment, type CommandRunner } from '../src/cli.ts'
 import { FleetPoller } from '../src/poller.ts'
@@ -91,7 +91,7 @@ for (const { state, history } of entries) {
   console.log(`  cpu=${pct(state.cpu.percent)} [${state.cpu.source ?? '–'}] perCore=${state.cpu.perCore ? state.cpu.perCore.length : 'none'}`)
   console.log(`  memory=${state.memory ? `${pct(state.memory.percent)} of ${gib(state.memory.total)} [${state.memory.source}${state.memory.reliable ? '' : ', unreliable'}]` : '–'}`)
   console.log(`  load=${state.load ? [state.load.one, state.load.five, state.load.fifteen].map((v) => (v === null ? '–' : v.toFixed(2))).join(' ') : '–'}`)
-  console.log(`  orca app cpu=${state.orca ? pct(state.orca.cpu) : '–'} (of one core) memory=${state.orca ? gib(state.orca.memory) : '–'}`)
+  console.log(`  orca app version=${state.orcaVersion ?? '–'} cpu=${state.orca ? pct(state.orca.cpu) : '–'} (of one core) memory=${state.orca ? gib(state.orca.memory) : '–'}`)
   console.log(`  workspaces: top-by-cpu=${state.workspaces.byCpu.length} top-by-memory=${state.workspaces.byMemory.length}`)
   console.log(`  beacon=${state.beacon.state} remotePlugin=${state.beacon.remotePlugin} history points=${history.size}`)
   if (state.error) console.log(redact(`  error: ${state.error}`))

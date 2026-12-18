@@ -49,13 +49,13 @@ export async function* dshFrames(path: string, size: number, cursor: { offset: n
     while (data.length) {
       let length = frameSize(data)
       if (length < 0 || length > 64 * 1024 * 1024 || (!length && data.length > 64 * 1024 * 1024)) {
-        warnings.add('已跳过损坏的压缩帧')
+        warnings.add('speed.warning.compressedFrame')
         length = 1
       } else if (!length || data.length < length) break
       else if (data[0] === 0x28) {
         try {
           yield zlib.zstdDecompressSync(data.subarray(0, length), { maxOutputLength: 64 * 1024 * 1024 })
-        } catch { warnings.add('已跳过损坏的压缩帧') }
+        } catch { warnings.add('speed.warning.compressedFrame') }
       }
       cursor.offset += length
       data = data.subarray(length)

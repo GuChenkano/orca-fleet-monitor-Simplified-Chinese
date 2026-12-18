@@ -6,6 +6,7 @@ import {
   parseEnvironments,
   parseLocalHostName,
   parseLogs,
+  parseOrcaStatus,
   topWorkspaces
 } from '../src/parse.ts'
 import { decodeBeacon, encodeBeacon } from '../src/beacon.ts'
@@ -140,6 +141,25 @@ test('parseLocalHostName takes the local host\'s machine name from `orca host li
   assert.equal(parseLocalHostName(answer([{ kind: 'local', name: 'this machine', id: 'local' }])), null, 'older Orca: no machineName')
   assert.equal(parseLocalHostName(answer('nope')), null)
   assert.equal(parseLocalHostName(parseEnvelope(fixtureText('error-unknown-environment.json'))), null)
+})
+
+describe('parseOrcaStatus', () => {
+  const status = (runtime: unknown) => parseEnvelope(JSON.stringify({ id: 'req', ok: true, result: { target: { kind: 'environment' }, runtime } }))
+
+  test('reads the version of Orca a paired server runs', () => {
+    assert.deepEqual(parseOrcaStatus(parseEnvelope(fixtureText('status-remote.json'))), { version: '1.4.287' })
+    assert.deepEqual(parseOrcaStatus(status({ appVersion: '1.5.0-rc.2+build.7' })), { version: '1.5.0-rc.2+build.7' })
+  })
+
+  test('an answer that names no version, or no usable one, gives none; a failed call gives nothing', () => {
+    assert.deepEqual(parseOrcaStatus(status({ state: 'ready', runtimeId: 'rt-1' })), { version: null }, 'an older Orca')
+    assert.deepEqual(parseOrcaStatus(status(null)), { version: null })
+    for (const bad of ['1.4', ' 1.4.287', '1.4.287\u202e', `1.4.287-${'x'.repeat(70)}`, '--help', 1.4, ['1.4.287']]) {
+      assert.deepEqual(parseOrcaStatus(status({ appVersion: bad })), { version: null }, String(bad))
+    }
+    assert.equal(parseOrcaStatus(parseEnvelope(fixtureText('error-unknown-environment.json'))), null)
+    assert.equal(parseOrcaStatus(parseEnvelope('not json')), null)
+  })
 })
 
 describe('bounds on what another machine sends', () => {

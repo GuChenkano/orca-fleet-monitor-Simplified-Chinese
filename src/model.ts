@@ -481,6 +481,9 @@ export type MachineState = {
   load: { one: number; five: number | null; fifteen: number | null } | null
   /** Orca's own usage on that machine. cpu is percent of one core. */
   orca: { cpu: number; memory: number; totalCpu: number; totalMemory: number } | null
+  /** The version of Orca the machine runs, as its `orca status` last gave it. Absent while not
+   *  known: not read yet, or an Orca that does not say. Kept while the machine is offline. */
+  orcaVersion?: string
   workspaces: { byCpu: WorkspaceUsage[]; byMemory: WorkspaceUsage[] }
   health: Health
   beacon: BeaconState

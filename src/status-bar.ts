@@ -1,8 +1,11 @@
-// The one status bar item: the machine that most needs attention. A machine that stopped answering
+// Fleet: the machine that most needs attention. A machine that stopped answering
 // while its memory was elevated (`lost`) comes first: it may have run out of memory.
-import { gbText, HEALTH_LABELS, isMeasuredCpu, PRESSURE_LABELS, rank, worstMachine } from './health.ts'
+import { gbText, isMeasuredCpu, rank, worstMachine } from './health.ts'
 import { lostLevel } from './merge.ts'
 import type { MachineState } from './model.ts'
+import type { Frame } from './speed/types.ts'
+import { joinReasons, t } from '../panel/i18n.mjs'
+import { rateText } from '../panel/speed/rate.mjs'
 
 export const STATUS_BAR_ID = 'fleet'
 
@@ -19,35 +22,41 @@ export type StatusBarOptions = {
   remotesPaused?: boolean
 }
 
+/** 独立原生闪电项：只更新文本，不重复绘制图标，缺测不冒充空闲。 */
+export function speedStatus(sample: Pick<Frame, 'rate' | 'estimatedShare'> | null, visible: boolean) {
+  const text = sample ? `${sample.estimatedShare > 0 ? '≈' : ''}${rateText(sample.rate)}` : '– tok/s'
+  return { id: 'agent-speed', icon: 'zap' as const, text, visible, tooltip: 'Agent Speed · ' + t('speed.allHosts') }
+}
+
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 const pct = (value: number | null | undefined): string => (value === null || value === undefined ? '–' : `${Math.round(value)}%`)
 
 function cpuText(m: MachineState): string {
-  if (isMeasuredCpu(m.cpu.source)) return `CPU ${pct(m.cpu.percent)}`
-  if (m.cpu.source === 'load') return m.cpu.percent === null ? 'CPU –' : `CPU ~${pct(m.cpu.percent)}（估算）`
-  return 'CPU –'
+  if (isMeasuredCpu(m.cpu.source)) return t('status.cpu', { pct: pct(m.cpu.percent) })
+  if (m.cpu.source === 'load') return m.cpu.percent === null ? t('status.cpu', { pct: '–' }) : t('status.cpuEstimate', { pct: pct(m.cpu.percent) })
+  return t('status.cpu', { pct: '–' })
 }
 
 /** Memory as the panel names it: RAM in use for a Mac's own reading, memory pressure for Orca's
  *  reading of a Mac (never "used"), and Orca's figure as before elsewhere. */
 function memoryText(m: MachineState): string {
-  if (m.memory?.kind === 'unavailable') return '内存数据不可用'
+  if (m.memory?.kind === 'unavailable') return t('status.memUnavailable')
   const memory = m.memory && m.memory.reliable ? m.memory : null
-  if (!memory) return '内存 –'
+  if (!memory) return t('status.mem', { pct: '–' })
   if (memory.kind === 'used') {
     const mac = memory.mac ?? null
-    let text = `RAM 已用 ${pct(memory.percent)}（${gbText(memory.used)}/${gbText(memory.total)} GB）`
-    if (mac?.swapUsed) text += ` · 已用交换空间 ${gbText(mac.swapUsed)} GB`
-    if (mac?.pressure === 'warning' || mac?.pressure === 'critical') text += ` · 内存压力${PRESSURE_LABELS[mac.pressure]}`
+    let text = t('status.ramUsed', { pct: pct(memory.percent), used: gbText(memory.used), total: gbText(memory.total) })
+    if (mac?.swapUsed) text += t('status.swap', { gb: gbText(mac.swapUsed) })
+    if (mac?.pressure === 'warning' || mac?.pressure === 'critical') text += t('status.pressureLevel', { level: t(`pressure.${mac.pressure}`) })
     return text
   }
-  if (memory.kind === 'pressure') return `内存压力 ${pct(memory.percent)}`
-  return `内存 ${pct(memory.percent)}`
+  if (memory.kind === 'pressure') return t('status.pressure', { pct: pct(memory.percent) })
+  return t('status.mem', { pct: pct(memory.percent) })
 }
 
 /** "stopped answering" or "readings stopped", for a lost machine. */
 function lostWords(m: MachineState): string {
-  return m.lost?.how === 'stale' ? '读数中断' : '无响应'
+  return m.lost?.how === 'stale' ? t('lost.stale') : t('lost.gone')
 }
 
 /** The lost machine to name, if any: the one whose last level was worst, then the latest. */
@@ -63,15 +72,15 @@ function worstLost(machines: readonly MachineState[]): MachineState | null {
 /** The level and, when it is not ok, why. */
 function levelText(m: MachineState): string {
   const why = m.health.level !== 'ok' && m.health.level !== 'unknown' ? m.health.reasons.filter(Boolean) : []
-  const label = HEALTH_LABELS[m.health.level]
-  return why.length > 0 ? `${label}（${why.join('；')}）` : label
+  const level = t(`level.${m.health.level}`)
+  return why.length > 0 ? t('status.levelWhy', { level, why: joinReasons(why) }) : level
 }
 
-/** "memory " when memory alone sets the machine's level, so the status bar says what is wrong. */
-function causeText(m: MachineState): string {
+/** Whether memory alone sets the machine's level, so the status bar says what is wrong. */
+function memoryCause(m: MachineState): boolean {
   const { level, cpu, memory } = m.health
-  if (level === 'unknown' || memory !== level) return ''
-  return cpu !== null && rank(cpu) >= rank(level) ? '' : '内存'
+  if (level === 'unknown' || memory !== level) return false
+  return !(cpu !== null && rank(cpu) >= rank(level))
 }
 
 export function statusBarView(all: readonly MachineState[], options: StatusBarOptions = {}): StatusBarView {
@@ -86,30 +95,30 @@ export function statusBarView(all: readonly MachineState[], options: StatusBarOp
   let named: MachineState | null = null
   if (lost && (!worst || worst.lost || rank(lostLevel(lost.lost!)) >= rank(level))) {
     named = lost
-    text = `${clip(lost.name, 24)} ${lostWords(lost)}`
+    text = t('status.named', { name: clip(lost.name, 24), what: lostWords(lost) })
     tone = 'danger'
   } else if (worst && rank(level) > rank('ok')) {
-    text = `${clip(worst.name, 24)} ${causeText(worst)}${HEALTH_LABELS[level]}`
+    text = t(memoryCause(worst) ? 'status.namedMemory' : 'status.named', { name: clip(worst.name, 24), what: t(`level.${level}`) })
     tone = level === 'critical' ? 'danger' : level === 'strained' ? 'warning' : 'accent'
   } else {
-    text = `${online.length} 台设备正常`
+    text = t('status.allOk', { count: online.length })
     tone = 'neutral'
   }
   const otherOffline = offline.filter((m) => m !== named).length
   if (otherOffline > 0) {
-    text += named ? ` · 另有 ${otherOffline} 台离线` : ` · ${otherOffline} 台离线`
+    text += t(named ? 'status.moreOffline' : 'status.offline', { count: otherOffline })
     if (tone === 'neutral' || tone === 'accent') tone = 'warning'
   }
   const lines = machines.map((m) => {
     const name = clip(m.name, 64)
     if (m.lost) {
-      const now = m.online ? ` · 当前 ${cpuText(m)} · ${memoryText(m)}` : ''
-      return `${name}：${lostWords(m)} · 上次读数：${m.lost.summary}${now}`
+      const now = m.online ? t('status.lineNow', { cpu: cpuText(m), mem: memoryText(m) }) : ''
+      return t('status.lineLost', { name, what: lostWords(m), summary: m.lost.summary, now })
     }
-    if (!m.online) return `${name}：${m.status === 'connecting' ? '连接中' : '离线'}`
-    return `${name}：${levelText(m)} · ${cpuText(m)} · ${memoryText(m)}`
+    if (!m.online) return t('status.lineState', { name, state: t(`state.${m.status}`) })
+    return t('status.line', { name, level: levelText(m), cpu: cpuText(m), mem: memoryText(m) })
   })
   const paused = all.length > machines.length
-  if (paused) lines.push('后台监控已关闭，仅在打开 Fleet Monitor 面板时读取已配对设备。')
+  if (paused) lines.push(t('status.paused'))
   return { text, icon: 'gauge', tone, tooltip: clip(['Fleet Monitor', ...lines].join('\n'), 1_000) }
 }

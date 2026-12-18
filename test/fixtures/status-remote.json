@@ -1,0 +1,19 @@
+{
+  "id": "req-0002",
+  "ok": true,
+  "result": {
+    "target": { "kind": "environment", "environment": "env-0001" },
+    "app": { "running": true, "pid": null, "desktopWindowStatus": "available" },
+    "runtime": {
+      "state": "ready",
+      "reachable": true,
+      "connectionState": "connected",
+      "runtimeId": "rt-remote-0001",
+      "appVersion": "1.4.287",
+      "remoteUpdateSupport": { "installMode": "interactive", "automatic": true, "reason": "available" },
+      "capabilities": ["runtime.status.compat.v1", "runtime.environments.v1", "updater.remote-control.v1"]
+    },
+    "graph": { "state": "ready" }
+  },
+  "_meta": { "runtimeId": "rt-remote-0001" }
+}

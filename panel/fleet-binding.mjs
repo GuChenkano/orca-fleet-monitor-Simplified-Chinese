@@ -13,6 +13,8 @@
 // sample `FLEET` object (machines with CPU and memory percentages, 30 one-minute history points,
 // per-core groups, top workspaces, facts), with the gaps the live data has made explicit.
 
+import { t } from './i18n.mjs'
+
 export const HEARTBEAT_MS = 5_000
 const REQUEST_TIMEOUT_MS = 10_000
 /** A little over the worker's own limit for `gh` (src/star.ts), so its answer is the one heard. */
@@ -97,6 +99,12 @@ export function createFleetBinding(orca, options = {}) {
     })
 
   const now = options.now ?? (() => Date.now())
+  /** What the worker is told with a snapshot or heartbeat request: Orca's language, which only a
+   *  panel can read (src/language.ts). Nothing at all without one. */
+  const requestInput = () => {
+    const locale = typeof options.locale === 'function' ? options.locale() : null
+    return typeof locale === 'string' && locale ? { locale } : undefined
+  }
   const listeners = new Set()
   /** { seq, generatedAt, mode, intervalMs, historyWindowMs, cli, order: string[], machines: Map } */
   let model = null
@@ -235,7 +243,7 @@ export function createFleetBinding(orca, options = {}) {
     if (fetching) return fetching
     buffered = []
     fetching = plugin
-      .request('fleet.snapshot', undefined, { timeoutMs: REQUEST_TIMEOUT_MS })
+      .request('fleet.snapshot', requestInput(), { timeoutMs: REQUEST_TIMEOUT_MS })
       .then((snapshot) => {
         noteClock(snapshot?.generatedAt)
         model = fromSnapshot(snapshot, model)
@@ -246,7 +254,7 @@ export function createFleetBinding(orca, options = {}) {
         }
       })
       .catch((err) => {
-        error = (err && (err.code || err.message)) || '请求失败'
+        error = (err && (err.code || err.message)) || t('bind.requestFailed')
       })
       .finally(() => {
         fetching = null
@@ -264,7 +272,7 @@ export function createFleetBinding(orca, options = {}) {
       return
     }
     plugin
-      .request('fleet.heartbeat', undefined, { timeoutMs: REQUEST_TIMEOUT_MS })
+      .request('fleet.heartbeat', requestInput(), { timeoutMs: REQUEST_TIMEOUT_MS })
       .then((answer) => {
         // Posts can be dropped; a worker well ahead of us means a re-fetch.
         if (model && answer && typeof answer.seq === 'number' && answer.seq > model.seq + 2) refresh()
@@ -307,8 +315,8 @@ export function createFleetBinding(orca, options = {}) {
     if (disposed) return Promise.resolve({ state: 'error', error: 'disposed', machineId: id })
     return plugin
       .request('fleet.processes', { id }, { timeoutMs: REQUEST_TIMEOUT_MS })
-      .then((answer) => (answer && typeof answer === 'object' ? answer : { state: 'error', error: '响应异常', machineId: id }))
-      .catch((err) => ({ state: 'error', error: (err && (err.code || err.message)) || '请求失败', machineId: id }))
+      .then((answer) => (answer && typeof answer === 'object' ? answer : { state: 'error', error: t('bind.badAnswer'), machineId: id }))
+      .catch((err) => ({ state: 'error', error: (err && (err.code || err.message)) || t('bind.requestFailed'), machineId: id }))
   }
 
   /**
@@ -367,6 +375,10 @@ export function createFleetBinding(orca, options = {}) {
     processes,
     watchProcesses,
     watchSpeed,
+    watchSpeedOverview: listener => watchVisible(() => plugin.request('speed.overview', {}, { timeoutMs: REQUEST_TIMEOUT_MS }).catch(() => null), listener, 1_000),
+    changeRemote: async (id, key, action) => action === 'enable'
+      ? (await plugin.request('speed.enable', {}, { timeoutMs: REQUEST_TIMEOUT_MS })).enabled
+      : (await plugin.request('speed.remote', { id, key, action }, { timeoutMs: REQUEST_TIMEOUT_MS })).ok,
     openSpeed: () => plugin.request('speed.open', {}, { timeoutMs: 22_000 }),
     subscribe(listener) {
       listeners.add(listener)
@@ -470,6 +482,27 @@ function withParity(machines) {
   return machines
 }
 
+/**
+ * Which version of Orca each machine runs, against the newest any of them runs as last known
+ * (an offline machine's included): `outdated` when it is behind, `newest` (as the machine running
+ * it gives it) and `newestOn` (that machine; this computer first). A machine whose version is not
+ * known has none, and is never out of date. Orca does not say which releases exist, only which
+ * one it runs, so machines all on the same version are all current.
+ */
+function withOrcaParity(machines) {
+  const known = machines.filter((m) => m.orcaVersion)
+  let top = null
+  for (const m of known) if (top === null || compareVersions(m.orcaVersion.version, top) > 0) top = m.orcaVersion.version
+  if (top === null) return machines
+  const ranksTop = (m) => compareVersions(m.orcaVersion.version, top) === 0
+  const holder = known.find((m) => m.local && ranksTop(m)) ?? known.find(ranksTop)
+  for (const m of known) {
+    const behind = compareVersions(m.orcaVersion.version, top) < 0
+    m.orcaVersion = { ...m.orcaVersion, outdated: behind, newest: holder.orcaVersion.version, newestOn: behind ? holder.name : null }
+  }
+  return machines
+}
+
 /** The worker's defaults (src/health.ts), for a snapshot that carries no thresholds. */
 export const DEFAULT_THRESHOLDS = Object.freeze({
   cpu: Object.freeze({ busy: 70, strained: 85, critical: 95 }),
@@ -483,12 +516,23 @@ export const SLOT_MS = 60_000
 export const TOP_WORKSPACES = 5
 /** What `orca plugin install` takes to install Fleet Monitor from Orca's community catalog (its catalog id). */
 export const INSTALL_SOURCE = 'mswdev.fleet-monitor'
+/** Each level's label, in the language in use when read. */
 export const LEVEL_LABELS = Object.freeze({
-  ok: '正常',
-  busy: '繁忙',
-  strained: '紧张',
-  critical: '危急',
-  unknown: '等待中'
+  get ok() {
+    return t('bind.level.ok')
+  },
+  get busy() {
+    return t('bind.level.busy')
+  },
+  get strained() {
+    return t('bind.level.strained')
+  },
+  get critical() {
+    return t('bind.level.critical')
+  },
+  get unknown() {
+    return t('bind.level.unknown')
+  }
 })
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value)
@@ -707,13 +751,13 @@ const BIDI_CONTROLS = /[؜‎‏‪-‮⁦-⁩]/g
 const plainText = (value) => String(value).replace(BIDI_CONTROLS, '�')
 
 function localTag(platform) {
-  if (platform === 'darwin') return '这台 Mac'
-  if (platform === 'win32') return '这台 PC'
-  return '本机'
+  if (platform === 'darwin') return t('bind.tagThisMac')
+  if (platform === 'win32') return t('bind.tagThisPc')
+  return t('bind.tagThisMachine')
 }
 
 const GROUP_ORDER = { performance: 0, efficiency: 1 }
-const GROUP_LABEL = { performance: '性能核', efficiency: '能效核' }
+const groupLabel = (kind) => (kind === 'performance' ? t('bind.pCores') : kind === 'efficiency' ? t('bind.eCores') : t('bind.cores'))
 const GROUP_SHORT = { performance: 'P', efficiency: 'E' }
 
 function validGroups(groups, cores) {
@@ -740,7 +784,7 @@ function coreGroupsOf(cpu, thresholds) {
   return list.map((g) => {
     const values = perCore.slice(g.start, g.start + g.count).map((v) => Math.min(100, Math.max(0, v)))
     return {
-      label: g.kind ? GROUP_LABEL[g.kind] : '核心',
+      label: groupLabel(g.kind),
       short: g.kind ? GROUP_SHORT[g.kind] : null,
       values,
       tones: values.map((v) => levelFor(v, thresholds.cpu))
@@ -806,18 +850,18 @@ function memoryKindOf(memory) {
   return 'orca'
 }
 
-const LOST_LABELS = Object.freeze({ unanswered: '无响应', stale: '读数中断' })
+const LOST_HOWS = Object.freeze({ unanswered: 'bind.lostUnanswered', stale: 'bind.lostStale' })
 
 /** A machine that stopped answering (or whose readings stopped) while its memory was elevated:
  *  what to say, its last reading, and the level it is drawn at (never below strained). */
 function lostOf(m) {
   const lost = m.lost
   if (!lost || typeof lost !== 'object') return null
-  const how = own(LOST_LABELS, lost.how) ? lost.how : 'unanswered'
+  const how = own(LOST_HOWS, lost.how) ? lost.how : 'unanswered'
   const last = levelOrNull(lost.level)
   return {
     how,
-    label: LOST_LABELS[how],
+    label: t(LOST_HOWS[how]),
     summary: typeof lost.summary === 'string' ? plainText(lost.summary.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')).slice(0, 200) : '',
     level: last === 'critical' ? 'critical' : 'strained',
     lastReadingAt: finite(lost.lastReadingAt) ? lost.lastReadingAt : null,
@@ -1086,10 +1130,10 @@ function toMachine(m, thresholds, now, context) {
     status,
     online,
     tier: basic ? 'basic' : 'full',
-    tag: local ? localTag(platform) : basic ? '基础' : '',
+    tag: local ? localTag(platform) : basic ? t('bind.tagBasic') : '',
     health,
     healthLabel: !online && lost ? lost.label : (own(LEVEL_LABELS, health) ?? LEVEL_LABELS.unknown),
-    reasons: (online || lost) && Array.isArray(m.health?.reasons) ? m.health.reasons.filter((r) => typeof r === 'string' && r !== 'offline').map(plainText).slice(0, 4) : [],
+    reasons: (online || lost) && Array.isArray(m.health?.reasons) ? m.health.reasons.filter((r) => typeof r === 'string' && r !== 'offline').map((r) => (r === 'no data yet' ? t('bind.noDataYet') : plainText(r))).slice(0, 4) : [],
     lost,
     updatedAt: seen.length > 0 ? Math.max(...seen) : null,
     // The newest actual reading (CPU or memory) in its history; null before the first one.
@@ -1115,7 +1159,7 @@ function toMachine(m, thresholds, now, context) {
     mem: {
       kind: memKind,
       /** What the figure is called: never "used" for Orca's pressure reading of a Mac. */
-      label: memKind === 'pressure' ? '内存压力' : '内存',
+      label: memKind === 'pressure' ? t('bind.memPressure') : t('bind.memory'),
       // Orca's free memory on a Mac is neither RAM in use nor pressure: no figure is shown.
       pct: memKind === 'unavailable' ? null : memPct,
       reliable: memReliable && memKind !== 'unavailable',
@@ -1150,6 +1194,8 @@ function toMachine(m, thresholds, now, context) {
       : online && !basic
         ? { ...remoteVersion(m.beacon), outdated: false, newest: null, newestOn: null, update: updateCommand(m, context) }
         : null,
+    // The version of Orca it runs, last known (src/poller.ts reads it); withOrcaParity() adds the rest.
+    orcaVersion: versionOf(m.orcaVersion) ? { version: m.orcaVersion, outdated: false, newest: null, newestOn: null } : null,
     lastKnown: { cpuPct: newestCpu?.value ?? cpuPct, memPct: newestMem?.value ?? (memReliable ? memPct : null) },
     ...systemOf(m, history, now),
     processes: processSummaryOf(m, m.memory && finite(m.memory.total) ? m.memory.total : null, now)
@@ -1187,7 +1233,7 @@ export function toFleet(view, now = Date.now()) {
   const ambiguous = ambiguousNames(raw.filter((m) => m.kind !== 'local'))
   const version = versionOf(view.cli?.version)
   const pluginKey = typeof view.cli?.pluginKey === 'string' ? view.cli.pluginKey : null
-  const machines = withParity(raw.map((m) => toMachine(m, thresholds, now, { launcher, ambiguous, version, pluginKey })))
+  const machines = withOrcaParity(withParity(raw.map((m) => toMachine(m, thresholds, now, { launcher, ambiguous, version, pluginKey }))))
   const cliError = [view.cli?.error, view.cli?.runError].map((e) => (typeof e === 'string' && e ? plainText(e) : null)).find(Boolean) ?? null
   return {
     state: 'live',
@@ -1294,7 +1340,7 @@ export function toProcessList(answer, options = {}, now = Date.now()) {
     ...base,
     state,
     reason: state === 'unavailable' && PROCESS_REASONS.includes(answer.reason) ? answer.reason : null,
-    error: state === 'error' ? plainText(String(answer.error ?? '响应异常')).slice(0, 200) : null,
+    error: state === 'error' ? plainText(String(answer.error ?? t('bind.badAnswer'))).slice(0, 200) : null,
     scope: answer.scope === 'top' ? 'top' : answer.scope === 'full' ? 'full' : null,
     /** A paired Mac's own top list (about 40 by memory and 20 by CPU), not every process. */
     topList: answer.scope === 'top',

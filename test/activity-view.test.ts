@@ -245,8 +245,8 @@ describe('Overview | Activity', () => {
     assert.equal(seg.getAttribute('aria-label'), 'This desk')
     const tabs = $$(seg, '[role="tab"]')
     assert.deepEqual(tabs.map((t) => [text(t), t.getAttribute('aria-selected'), t.getAttribute('tabindex')]), [
-      ['概览', 'true', null],
-      ['活动', 'false', '-1']
+      ['Overview', 'true', null],
+      ['Activity', 'false', '-1']
     ])
     const panel = $(v.root, '.fm-sections')!
     assert.equal(panel.getAttribute('role'), 'tabpanel')
@@ -314,7 +314,7 @@ describe('Overview | Activity', () => {
       assert.equal($(v.root, '[data-key="activity-notice"]'), null, `${id}: no update notice`)
     }
     v.handle.show('env-basic')
-    assert.equal(text($(v.root, '.fm-install-text')), '在此设备上安装 Fleet Monitor，查看实际 RAM 占用、活动和进程')
+    assert.equal(text($(v.root, '.fm-install-text')), 'Install Fleet Monitor on this machine for real RAM usage, activity and processes')
     assert.equal($(v.root, '.fm-procs-card'), null, 'no empty tables')
   })
 
@@ -322,7 +322,7 @@ describe('Overview | Activity', () => {
     const v = mount(viewOf([local(), studio({ system: null, processes: { state: 'unavailable', reason: 'outdated', takenAt: null } })]))
     v.handle.show('env-studio')
     assert.equal($(v.root, '[role="tablist"]'), null)
-    assert.equal(text($(v.root, '[data-key="activity-notice"]')), '将 Studio 上的 Fleet Monitor 更新至 1.2 或更高版本，即可在此查看网络、磁盘和进程。')
+    assert.equal(text($(v.root, '[data-key="activity-notice"]')), 'Update Fleet Monitor on Studio to 1.2 or later to see its network, disk and processes here.')
   })
 
   test('a Linux or Windows machine needs 1.3 for it, and the notice says so', () => {
@@ -331,7 +331,7 @@ describe('Overview | Activity', () => {
       const v = mount(viewOf([local(), box]))
       v.handle.show('env-box')
       assert.equal($(v.root, '[role="tablist"]'), null)
-      assert.equal(text($(v.root, '[data-key="activity-notice"]')), '将 Box 上的 Fleet Monitor 更新至 1.3 或更高版本，即可在此查看网络、磁盘和进程。', platform)
+      assert.equal(text($(v.root, '[data-key="activity-notice"]')), 'Update Fleet Monitor on Box to 1.3 or later to see its network, disk and processes here.', platform)
     }
   })
 
@@ -340,7 +340,7 @@ describe('Overview | Activity', () => {
     const v = mount(viewOf([local(), box]))
     v.handle.show('env-box')
     assert.equal($(v.root, '[role="tablist"]'), null)
-    assert.match(text($(v.root, '[data-key="activity-notice"]')), /^Locked Box 上的 Windows PowerShell 或性能计数器不可用。Fleet Monitor 无法读取进程，部分其他指标也可能缺失/)
+    assert.match(text($(v.root, '[data-key="activity-notice"]')), /^Fleet Monitor on Locked Box cannot read its processes, and may lack other readings: Windows PowerShell, or the performance counters/)
   })
 
   test('disk space is read without PowerShell, so that machine may have a tab: the notice is in it too', async () => {
@@ -349,7 +349,7 @@ describe('Overview | Activity', () => {
     const v = mount(viewOf([local(), box]))
     await activity(v, 'env-box')
     assert.ok($(v.root, '[role="tablist"]'), 'the disk tile gives it an Activity tab')
-    assert.match(text($(v.root, '[data-key="activity-notice"]')), /无法读取进程，部分其他指标也可能缺失/)
+    assert.match(text($(v.root, '[data-key="activity-notice"]')), /cannot read its processes, and may lack other readings/)
     assert.equal($(v.root, '.fm-procs-card'), null)
   })
 })
@@ -361,7 +361,7 @@ describe('Fleet Monitor out of date here, on the Activity tab', () => {
     await activity(v, 'local')
     const warn = $(v.root, '[data-key="version-warn"]')!
     assert.ok(warn, 'shown on Activity')
-    assert.match(text(warn), /本机使用的是 Fleet Monitor 1\.4\.0，Newer Box 使用的是 1\.5\.0。/)
+    assert.match(text(warn), /This computer runs Fleet Monitor 1\.4\.0; Newer Box runs 1\.5\.0\./)
     assert.equal($(warn, '[data-command]')!.textContent, 'orca plugin update mswdev.fleet-monitor --environment local')
   })
 })
@@ -377,8 +377,8 @@ describe('which disk is which', () => {
     const v = mount(viewOf([withVolumes([volumes[0]!])]))
     await activity(v, 'local')
     const disk = $(v.root, '[data-key="tile:disk"]')!
-    assert.equal(text($(disk, '.fm-metric-label')!), '磁盘· Macintosh HD')
-    assert.match(disk.getAttribute('aria-label') ?? '', /^磁盘 Macintosh HD：已用 41%，412 \/ 994 GB/)
+    assert.equal(text($(disk, '.fm-metric-label')!), 'Disk· Macintosh HD')
+    assert.match(disk.getAttribute('aria-label') ?? '', /^Disk Macintosh HD: 41% used, 412 \/ 994 GB/)
   })
 
   test('several: one wide Disks tile after the others, a row per volume, each in its own tone', async () => {
@@ -395,9 +395,9 @@ describe('which disk is which', () => {
     ])
     // Each disk is a list item of its own to a screen reader, in a sentence.
     assert.equal($(disks, 'ul')!.getAttribute('aria-hidden'), null)
-    assert.deepEqual(disks.querySelectorAll('.fm-vol .fm-sr').map(text), ['Macintosh HD：已用 41%，412 / 994 GB', 'Backup：已用 95%，1.9 / 2 TB'])
-    assert.match(disks.getAttribute('aria-label') ?? '', /^磁盘(：|$)/)
-    assert.match($(v.root, '.fm-tiles')!.getAttribute('aria-label') ?? '', /、磁盘$/)
+    assert.deepEqual(disks.querySelectorAll('.fm-vol .fm-sr').map(text), ['Macintosh HD: 41% used, 412 / 994 GB', 'Backup: 95% used, 1.9 / 2 TB'])
+    assert.match(disks.getAttribute('aria-label') ?? '', /^Disks(: |$)/)
+    assert.match($(v.root, '.fm-tiles')!.getAttribute('aria-label') ?? '', /, disks$/)
   })
 
   test("a list without the start-up disk never labels another disk with the start-up disk's space", async () => {
@@ -406,19 +406,19 @@ describe('which disk is which', () => {
     const v = mount(viewOf([local({ system: { ...SYSTEM, disk: { ...SYSTEM.disk!, totalBytes: 100e9, usedBytes: 10e9, volumes: [archive] } } })]))
     await activity(v, 'local')
     const rows = $(v.root, '[data-key="tile:disk"]')!.querySelectorAll('.fm-vol').map((r) => [text($(r, '.fm-vol-label')!), text($(r, '.fm-vol-pct')!)])
-    assert.deepEqual(rows, [['启动磁盘', '10%'], ['Archive', '95%']])
+    assert.deepEqual(rows, [['Startup disk', '10%'], ['Archive', '95%']])
     // Eight named and the start-up disk's own figures: still eight rows, the start-up disk first.
     const eight = Array.from({ length: 8 }, (_, i) => ({ name: `Disk ${i}`, totalBytes: 1e12, usedBytes: 1e11 }))
     const full = mount(viewOf([local({ system: { ...SYSTEM, disk: { ...SYSTEM.disk!, totalBytes: 100e9, usedBytes: 10e9, volumes: eight } } })]))
     await activity(full, 'local')
     const names = $(full.root, '[data-key="tile:disk"]')!.querySelectorAll('.fm-vol-label').map(text)
-    assert.deepEqual([names.length, names[0], names[7]], [8, '启动磁盘', 'Disk 6'])
+    assert.deepEqual([names.length, names[0], names[7]], [8, 'Startup disk', 'Disk 6'])
     // No figures of its own either: the one disk it named, with its own space.
     const w = mount(viewOf([local({ system: { ...SYSTEM, disk: { ...SYSTEM.disk!, totalBytes: null, usedBytes: null, volumes: [archive] } } })]))
     await activity(w, 'local')
     const tile = $(w.root, '[data-key="tile:disk"]')!
-    assert.equal(text($(tile, '.fm-metric-label')!), '磁盘· Archive')
-    assert.match(tile.getAttribute('aria-label') ?? '', /^磁盘 Archive：已用 95%，1\.9 \/ 2 TB/)
+    assert.equal(text($(tile, '.fm-metric-label')!), 'Disk· Archive')
+    assert.match(tile.getAttribute('aria-label') ?? '', /^Disk Archive: 95% used, 1\.9 \/ 2 TB/)
   })
 
   test('volume names from another machine are text, never markup', async () => {
@@ -435,14 +435,14 @@ describe('tiles', () => {
     const v = mount(viewOf([local()]))
     await activity(v, 'local')
     const tiles = $$(v.root, '.fm-tile')
-    assert.deepEqual(tiles.map((t) => text($(t, '.fm-metric-label'))), ['网络', '磁盘', 'GPU', '电池'])
-    assert.equal($(v.root, '.fm-tiles')!.getAttribute('aria-label'), '网络、磁盘、GPU、电池')
+    assert.deepEqual(tiles.map((t) => text($(t, '.fm-metric-label'))), ['Network', 'Disk', 'GPU', 'Battery'])
+    assert.equal($(v.root, '.fm-tiles')!.getAttribute('aria-label'), 'Network, disk, GPU, battery')
     const [net, disk, gpu, battery] = tiles as [FakeElement, FakeElement, FakeElement, FakeElement]
     assert.equal(text($(net, '.fm-big')), '4.2MB/s')
     assert.equal(text($(net, '.fm-sub')), '310 KB/s')
-    assert.equal(net.getAttribute('aria-label'), '网络：下载 4.2 MB/s，上传 310 KB/s')
+    assert.equal(net.getAttribute('aria-label'), 'Network: down 4.2 MB/s, up 310 KB/s')
     assert.equal(net.getAttribute('role'), 'group')
-    assert.equal($(net, 'svg.fm-spark')!.getAttribute('aria-label'), '最近 30 分钟网络下载峰值：13 MB/s')
+    assert.equal($(net, 'svg.fm-spark')!.getAttribute('aria-label'), 'Network over the last 30 minutes: download peaked at 13 MB/s')
     assert.ok($(net, '.fm-line--second'), 'upload drawn as a second line')
     // Both series on one scale with headroom: the peak sits below the top of the box.
     const ys = $$(net, '.fm-spark path').flatMap((path) =>
@@ -456,21 +456,21 @@ describe('tiles', () => {
     assert.ok(lowest > 2, `the peak is not clipped (${lowest})`)
     assert.equal(text($(disk, '.fm-big')), '41%')
     assert.equal(text($(disk, '.fm-sub')), '412 / 994 GB')
-    assert.equal(text($(disk, '.fm-tile-cap')), '读 2.1 MB/s · 写 640 KB/s')
+    assert.equal(text($(disk, '.fm-tile-cap')), 'R 2.1 MB/s · W 640 KB/s')
     assert.equal($(disk, '.fm-ws-bar')!.getAttribute('aria-hidden'), 'true')
-    assert.equal(disk.getAttribute('aria-label'), '磁盘：已用 41%，412 / 994 GB；读取 2.1 MB/s，写入 640 KB/s')
+    assert.equal(disk.getAttribute('aria-label'), 'Disk: 41% used, 412 / 994 GB; reading 2.1 MB/s, writing 640 KB/s')
     assert.equal(text($(gpu, '.fm-big')), '12%')
-    assert.equal(text($(gpu, '.fm-sub')), '峰值 38%')
-    assert.equal(text($(battery, '.fm-sub')), '充电中')
-    assert.equal(text($(battery, '.fm-tile-cap')), '距充满 38m')
+    assert.equal(text($(gpu, '.fm-sub')), 'peak 38%')
+    assert.equal(text($(battery, '.fm-sub')), 'Charging')
+    assert.equal(text($(battery, '.fm-tile-cap')), '38m to full')
     assert.equal(battery.getAttribute('data-tone'), 'ok')
   })
 
   test('a machine without a GPU reading or a battery has neither tile; with no readings at all, no card', async () => {
     const v = mount(viewOf([local({ system: { ...SYSTEM, gpu: null, battery: { present: false, percent: null, state: null, source: 'ac', minutesRemaining: null } } })]))
     await activity(v, 'local')
-    assert.deepEqual($$(v.root, '.fm-tile .fm-metric-label').map(text), ['网络', '磁盘'])
-    assert.equal($(v.root, '.fm-tiles')!.getAttribute('aria-label'), '网络、磁盘')
+    assert.deepEqual($$(v.root, '.fm-tile .fm-metric-label').map(text), ['Network', 'Disk'])
+    assert.equal($(v.root, '.fm-tiles')!.getAttribute('aria-label'), 'Network, disk')
     const w = mount(viewOf([local({ system: null })]))
     await activity(w, 'local')
     assert.equal($(w.root, '.fm-tiles'), null)
@@ -493,8 +493,8 @@ describe('tiles', () => {
     const [, disk, , battery] = $$(v.root, '.fm-tile') as [FakeElement, FakeElement, FakeElement, FakeElement]
     assert.equal(text($(disk, '.fm-sub')), '1.92 / 2 TB')
     assert.equal(disk.getAttribute('data-tone'), 'strained')
-    assert.equal(text($(battery, '.fm-sub')), '电池供电')
-    assert.equal(text($(battery, '.fm-tile-cap')), '剩余 52m')
+    assert.equal(text($(battery, '.fm-sub')), 'On battery')
+    assert.equal(text($(battery, '.fm-tile-cap')), '52m left')
     assert.equal(battery.getAttribute('data-tone'), 'busy')
     assert.equal($(v.root, '.fm-level')!.getAttribute('data-health'), 'ok', 'the machine is still OK')
   })
@@ -506,7 +506,7 @@ describe('the Processes card', () => {
       const v = mount(viewOf([local(), studio()]), answer)
       await activity(v, 'env-studio')
       assert.equal($(v.root, '.fm-procs-card')!.getAttribute('aria-busy'), 'true')
-      assert.equal($(v.root, '.fm-proc-skel')!.getAttribute('aria-label'), '正在加载进程')
+      assert.equal($(v.root, '.fm-proc-skel')!.getAttribute('aria-label'), 'Loading processes')
       assert.equal($$(v.root, '.fm-proc').length, 0)
       dom.restore()
       dom = installFakeDom()
@@ -516,9 +516,9 @@ describe('the Processes card', () => {
   test('this computer’s list cut at the answer’s size: the count and "Show all" agree, and a note says why', async () => {
     const v = mount(viewOf([local()]), () => listOf(many(40), { total: 900, truncated: true }))
     await activity(v, 'local')
-    assert.equal(text($(v.root, '.fm-proc-top .fm-sub')), '前 40 / 900')
-    assert.equal(text($(v.root, '[data-action="show-all"]')), '显示全部 40 个进程')
-    assert.equal(text($(v.root, '.fm-proc-note')), '本机进程数量超出单次返回上限，仅列出最活跃的 40 个进程。')
+    assert.equal(text($(v.root, '.fm-proc-top .fm-sub')), 'top 40 of 900')
+    assert.equal(text($(v.root, '[data-action="show-all"]')), 'Show all 40')
+    assert.equal(text($(v.root, '.fm-proc-note')), 'This computer has more processes than one answer holds, so its 40 busiest are listed.')
   })
 
   test('a process with no memory figure yet shows it as absent, not zero, and sorts last by memory', async () => {
@@ -536,7 +536,7 @@ describe('the Processes card', () => {
     assert.equal($$(v.root, '.fm-proc').length, 25)
     assert.deepEqual(names(v.root).slice(0, 3), ['proc-0', 'proc-1', 'proc-2'])
     const more = $(v.root, '[data-action="show-all"]')!
-    assert.equal(text(more), '显示全部 30 个进程')
+    assert.equal(text(more), 'Show all 30')
     more.click()
     assert.equal($$(v.root, '.fm-proc').length, 30)
     assert.equal($(v.root, '[data-action="show-all"]'), null)
@@ -548,13 +548,13 @@ describe('the Processes card', () => {
     assert.equal($(v.root, '[data-action="show-fewer"]'), null, 'nothing to go back from yet')
     $(v.root, '[data-action="show-all"]')!.click()
     const fewer = $(v.root, '[data-action="show-fewer"]')!
-    assert.equal(text(fewer), '收起')
+    assert.equal(text(fewer), 'Show fewer')
     // Open the last row, which the short list does not hold.
     const rows = $$(v.root, '.fm-proc')
     rows.at(-1)!.querySelector('[data-action="proc"]')?.click()
     fewer.click()
     assert.equal($$(v.root, '.fm-proc').length, 25)
-    assert.equal(text($(v.root, '[data-action="show-all"]')), '显示全部 30 个进程')
+    assert.equal(text($(v.root, '[data-action="show-all"]')), 'Show all 30')
     assert.equal($(v.root, '[data-action="show-fewer"]'), null)
     assert.equal($(v.root, '.fm-proc-more'), null, 'no open row left behind')
   })
@@ -569,11 +569,11 @@ describe('the Processes card', () => {
   test('CPU is percent of one core, labelled so, and can pass 100', async () => {
     const v = mount(viewOf([local()]), () => listOf([{ pid: 7, name: 'compiler', cpu: 312.4, mem: 3 * GIB }, { pid: 8, name: 'idle', cpu: 0.04, mem: 2 ** 20 }]))
     await activity(v, 'local')
-    assert.equal(text($(v.root, '.fm-proc-head .fm-proc-cpu')), '单核 %')
+    assert.equal(text($(v.root, '.fm-proc-head .fm-proc-cpu')), '% of core')
     const rows = $$(v.root, '.fm-proc-row')
     assert.equal(text($(rows[0]!, '.fm-proc-cpu')), '312%')
     assert.equal(text($(rows[1]!, '.fm-proc-cpu')), '<0.1%')
-    assert.equal(rows[0]!.getAttribute('aria-label'), 'compiler，CPU 312%（单核），内存 3 GB')
+    assert.equal(rows[0]!.getAttribute('aria-label'), 'compiler, CPU 312% of one core, memory 3 GB')
     assert.deepEqual([procCpu(5.43), procCpu(38.4), procCpu(0), procCpu(null)], ['5.4%', '38%', '0%', '–'])
   })
 
@@ -590,10 +590,10 @@ describe('the Processes card', () => {
     await activity(v, 'local')
     const head = $(v.root, '.fm-proc-head .fm-proc-cpu')!
     assert.equal(text(head), 'CPU')
-    assert.match(head.getAttribute('title') ?? '', /与任务管理器一致，按整机计算/)
+    assert.match(head.getAttribute('title') ?? '', /whole computer, as Task Manager/)
     const rows = $$(v.root, '.fm-proc-row')
     assert.deepEqual(rows.map((r) => text($(r, '.fm-proc-cpu')!)), ['100%', '3.1%', '<0.1%'], 'busiest first; every core of 32 is 100% at most')
-    assert.equal(rows[1]!.getAttribute('aria-label'), 'node，CPU 3.1%（整机），内存 1 GB')
+    assert.equal(rows[1]!.getAttribute('aria-label'), 'node, CPU 3.1% of the computer, memory 1 GB')
     // A Windows machine seen from elsewhere reads the same: the scale goes with the machine.
     const pc = base({ id: 'env-pc', name: 'PC', host: winHost, system: SYSTEM, processes: { state: 'top', reason: null, takenAt: NOW - 8_000 }, history: HISTORY })
     const remote = mount(viewOf([local(), pc]), () => listOf([{ pid: 7, name: 'node', cpu: 100, mem: GIB }]))
@@ -615,14 +615,14 @@ describe('the Processes card', () => {
     assert.deepEqual(names(v.root), ['beta', 'gamma', 'Alpha'])
     sortBy(v, 'memory')
     assert.deepEqual(names(v.root), ['Alpha', 'gamma', 'beta'])
-    assert.equal(text($(v.root, '[data-key="proc-status"]')), '已按内存占用从高到低排序')
+    assert.equal(text($(v.root, '[data-key="proc-status"]')), 'Sorted by memory, highest first')
     assert.equal($(v.root, '.fm-procs-card')!.getAttribute('data-sort'), 'memory')
     assert.ok($(v.root, '.fm-proc-head .fm-proc-mem.is-key'), 'the sorted column is marked')
     sortBy(v, 'energy')
     assert.deepEqual(names(v.root), ['gamma', 'beta', 'Alpha'])
     sortBy(v, 'name')
     assert.deepEqual(names(v.root), ['Alpha', 'beta', 'gamma'])
-    assert.equal(text($(v.root, '[data-key="proc-status"]')), '已按名称从 A 到 Z 排序')
+    assert.equal(text($(v.root, '[data-key="proc-status"]')), 'Sorted by name, A to Z')
     const linuxLike = mount(viewOf([local()]), () => listOf([{ pid: 1, name: 'a', cpu: 1, mem: 1, energy: null }]))
     await activity(linuxLike, 'local')
     assert.deepEqual($$(linuxLike.root, '[data-input="sort"] option').map((o) => o.getAttribute('value')), ['cpu', 'memory', 'name'])
@@ -636,11 +636,11 @@ describe('the Processes card', () => {
     await activity(v, 'local')
     type(v, 'CHROME')
     assert.deepEqual(names(v.root).sort(), ['Chrome Helper', 'chrome'])
-    assert.equal(text($(v.root, '.fm-proc-top .fm-sub')), '2 / 412')
+    assert.equal(text($(v.root, '.fm-proc-top .fm-sub')), '2 of 412')
     assert.ok($(v.root, '[data-action="clear-search"]'), 'a clear button once there is text')
     assert.equal(text($(v.root, '[data-key="proc-status"]')), '', 'announced only once typing stops')
     v.run(500)
-    assert.equal(text($(v.root, '[data-key="proc-status"]')), '2 个进程匹配“CHROME”')
+    assert.equal(text($(v.root, '[data-key="proc-status"]')), '2 processes match CHROME')
     type(v, '7712')
     assert.deepEqual(names(v.root), ['Chrome Helper'])
     type(v, 'proc-3')
@@ -652,10 +652,10 @@ describe('the Processes card', () => {
     await activity(v, 'local')
     type(v, 'blendr')
     const empty = $(v.root, '.fm-proc-empty')!
-    assert.equal(text($(empty, 'h3')), '没有匹配“blendr”的进程')
-    assert.equal(text($(empty, 'p')), '可按进程名称或 PID 搜索。')
+    assert.equal(text($(empty, 'h3')), 'No process matches “blendr”')
+    assert.equal(text($(empty, 'p')), 'Names and process IDs are searched.')
     v.run(500)
-    assert.equal(text($(v.root, '[data-key="proc-status"]')), '没有匹配“blendr”的进程')
+    assert.equal(text($(v.root, '[data-key="proc-status"]')), 'No process matches blendr')
     $(empty, '[data-action="clear-search"]')!.click()
     assert.equal($(v.root, '.fm-proc-empty'), null)
     assert.equal($(v.root, '[data-input="search"]')!.value, '')
@@ -665,16 +665,16 @@ describe('the Processes card', () => {
   test('a remote machine: its top list, counted and explained, and its own no-results sentence', async () => {
     const v = mount(viewOf([local(), studio()]), () => listOf(many(60), { machineId: 'env-studio', scope: 'top', total: 387, takenAt: NOW - 8_000 }))
     await activity(v, 'env-studio')
-    assert.equal(text($(v.root, '.fm-proc-top .fm-sub')), '前 60 / 387')
-    assert.equal(text($(v.root, '.fm-proc-note')), 'Studio 仅发送内存或 CPU 占用靠前的 60 个进程，并非完整列表。8秒前更新。')
-    assert.equal(text($(v.root, '[data-action="show-all"]')), '显示全部 60 个进程')
+    assert.equal(text($(v.root, '.fm-proc-top .fm-sub')), 'top 60 of 387')
+    assert.equal(text($(v.root, '.fm-proc-note')), 'Studio sends its 60 busiest processes by memory and CPU, not the full list. Updated 8s ago.')
+    assert.equal(text($(v.root, '[data-action="show-all"]')), 'Show all 60')
     type(v, 'proc-1')
-    assert.equal(text($(v.root, '.fm-proc-top .fm-sub')), '11 / 60')
+    assert.equal(text($(v.root, '.fm-proc-top .fm-sub')), '11 of 60')
     type(v, 'blendr')
-    assert.equal(text($(v.root, '.fm-proc-empty p')), '仅列出 Studio 上最活跃的 60 个进程。你查找的进程可能仍在运行。')
+    assert.equal(text($(v.root, '.fm-proc-empty p')), 'Only Studio’s 60 busiest processes are listed, so it may still be running there.')
     const unknownTotal = mount(viewOf([local(), studio()]), () => listOf(many(40), { scope: 'top', total: null }))
     await activity(unknownTotal, 'env-studio')
-    assert.equal(text($(unknownTotal.root, '.fm-proc-top .fm-sub')), '前 40')
+    assert.equal(text($(unknownTotal.root, '.fm-proc-top .fm-sub')), 'top 40')
   })
 
   test('a list that could not be read says so rather than showing an empty table', async () => {
@@ -682,14 +682,14 @@ describe('the Processes card', () => {
       throw new Error('worker away')
     })
     await activity(v, 'local')
-    assert.match(text($(v.root, '[data-key="proc-failed"]')), /暂时无法读取进程列表/)
+    assert.match(text($(v.root, '[data-key="proc-failed"]')), /could not be read just now/)
     assert.equal($(v.root, '.fm-procs'), null)
   })
 
   test('this computer, where PowerShell cannot run the reader: said once, not as a passing failure', async () => {
     const v = mount(viewOf([local()]), () => listOf([], { state: 'unavailable', reason: 'no-reader', takenAt: null, ageMs: null, total: null }))
     await activity(v, 'local')
-    assert.match(text($(v.root, '[data-key="proc-blocked"]')), /本机 Windows PowerShell 或性能计数器不可用，无法读取进程列表/)
+    assert.match(text($(v.root, '[data-key="proc-blocked"]')), /cannot be read on this computer: Windows PowerShell, or the performance counters/)
     assert.equal($(v.root, '[data-key="proc-failed"]'), null)
     assert.equal($(v.root, '[data-key="proc-loading"]'), null)
   })
@@ -706,15 +706,15 @@ describe('a row', () => {
     assert.equal(row.getAttribute('aria-expanded'), 'true')
     const region = $(v.root, `#${row.getAttribute('aria-controls')}`)!
     assert.equal(region.getAttribute('role'), 'region')
-    assert.equal(region.getAttribute('aria-label'), 'node，进程 48211')
+    assert.equal(region.getAttribute('aria-label'), 'node, process 48211')
     const facts = $$(region, '.fm-fact').map((f) => [text($(f, 'dt')), text($(f, 'dd'))])
     assert.deepEqual(facts, [
-      ['CPU', '5.4%（单核）'],
-      ['内存', '2.1 GB'],
-      ['能耗影响', '48.6'],
+      ['CPU', '5.4% of one core'],
+      ['Memory', '2.1 GB'],
+      ['Energy impact', '48.6'],
       ['PID', '48211'],
-      ['用户', 'sam'],
-      ['已运行', '3h 12m']
+      ['User', 'sam'],
+      ['Running for', '3h 12m']
     ])
     assert.equal($(region, 'button'), null, 'nothing to press')
     assert.equal($(region, '.fm-proc-cmd'), null, 'no command line when none is reported')
@@ -920,7 +920,7 @@ describe('the memory line (Overview)', () => {
     const v = mount(viewOf([short({ pid: 71_204, name: 'python3.12', mem: 28.4 * GIB })]))
     v.handle.show('local')
     const line = $(v.root, '[data-key="memory"] .fm-suggest')!
-    assert.equal(text(line), 'python3.12 内存占用最高（28.4 GB）')
+    assert.equal(text(line), 'python3.12 is using 28.4 GB, more than any other process.')
     assert.deepEqual($$(line, 'strong').map(text), ['python3.12', '28.4 GB'])
     assert.equal($(line, 'button'), null)
     const reading = $(v.root, '[data-key="memory"] .fm-reading')!
@@ -929,10 +929,10 @@ describe('the memory line (Overview)', () => {
 
   test('a figure a minute old or more is spoken of in the past, with its age; under a minute, in the present', () => {
     const cases: [number, string][] = [
-      [59_000, 'python3.12 内存占用最高（28.4 GB）'],
-      [60_000, '1分钟前，python3.12 内存占用最高（28.4 GB）'],
-      [3 * 60_000 + 20_000, '3分钟前，python3.12 内存占用最高（28.4 GB）'],
-      [14 * 60_000, '14分钟前，python3.12 内存占用最高（28.4 GB）']
+      [59_000, 'python3.12 is using 28.4 GB, more than any other process.'],
+      [60_000, 'python3.12 was using 28.4 GB 1 min ago, more than any other process.'],
+      [3 * 60_000 + 20_000, 'python3.12 was using 28.4 GB 3 min ago, more than any other process.'],
+      [14 * 60_000, 'python3.12 was using 28.4 GB 14 min ago, more than any other process.']
     ]
     for (const [ageMs, expected] of cases) {
       const v = mount(viewOf([known({ pid: 71_204, name: 'python3.12', mem: 28.4 * GIB }, ageMs)]))
@@ -978,7 +978,7 @@ describe('remote text is never parsed as markup (1.2)', () => {
     $(v.root, '.fm-proc-row')!.click()
     assert.ok(texts(v.root).includes(XSS))
     assert.match(text($(v.root, '.fm-proc-note')), /^<img src=x/)
-    assert.equal($(v.root, '.fm-proc-more')!.getAttribute('aria-label'), `${XSS}，进程 66`)
+    assert.equal($(v.root, '.fm-proc-more')!.getAttribute('aria-label'), `${XSS}, process 66`)
     type(v, 'nothing-matches')
     assert.ok(text($(v.root, '.fm-proc-empty')).includes(XSS))
     assert.deepEqual(v.document.markupWrites, [])

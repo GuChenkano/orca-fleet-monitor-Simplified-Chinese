@@ -91,7 +91,7 @@ export class Antigravity extends Session {
                 i = entry.i
               }
             }
-          } catch { this.ledger.warnings.add('已跳过损坏的模型元数据') }
+          } catch { this.ledger.warnings.add('speed.warning.modelMetadata') }
         }
       }
       if (has('executor_metadata')) {
@@ -141,7 +141,7 @@ export class Antigravity extends Session {
         const end = finished ?? chunk ?? completed
         this.emit(c, end ?? latest, { ...tokens(input + cache, out || reasoning + reply, cache, 0, reasoning),
           model, startMs: end && !failed ? created : null })
-      } catch { this.ledger.warnings.add('已跳过损坏的会话元数据') }
+      } catch { this.ledger.warnings.add('speed.warning.sessionMetadata') }
     }
     this.ledger.observe(this.agent)
     this.paging = n === 512

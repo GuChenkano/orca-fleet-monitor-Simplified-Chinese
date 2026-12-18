@@ -2,6 +2,16 @@
 
 简中版从上游 1.5.1 分出，独立编号。[简中版发布页](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases) · [上游发布页](https://github.com/mswdev/orca-fleet-monitor/releases)
 
+## [1.6.2](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/tag/v1.6.2) · 2026-12-18
+
+- 合入上游 [v1.6.1](https://github.com/mswdev/orca-fleet-monitor/tree/eff8516be9966ece9137d490ba31e1e1da66e6da)，沿用原生语言设置、设备版本和运行提醒。部分语言的新增 Agent Speed 文案仍为英文。
+- 首页按设备显示实时 tok/s、活跃请求和两张 30 分钟趋势图。概览支持拖动六点手柄或用 Alt+上/下键调整整卡顺序；保留隐藏卡位置，告警仍置顶。
+- 独立「Agent 速度」页默认汇总有效设备，底栏新增独立闪电项，点击可打开该页。原 Fleet 项仍显示设备健康，分机图表不混入其他设备的读数。
+- 支持按配对身份授权 Windows 无头服务器临时采集，可重连、撤销及重试保存撤销。无需在远端安装插件或开启日志分享。11 种语言的授权提示说明了费用估算、时间及逐条实测记录的回传范围。
+- 直采分批回传历史响应的指纹和必要计量，合并同设备同日同来源的去重记录；轮换后保留已同步的历史并累计新响应。采用相同授权格式的正式安装版跨内容哈希保留撤销，开发副本独立，不迁移旧授权。
+- 按采样时间判断过期，区分缺测与空闲；保留短峰，按秒对齐实测和估算曲线。历史回放保护已有汇总，单个数据库等待或分页不再阻塞已完成来源的历史。
+- 本机采集、WSL、单机授权、配对日志分享和接收仍默认关闭。相对 1.5.3，声明的能力不变，新增命令和状态项可能需要重新审批。升级和退回前请阅读[安装说明](README.md#安装与退回)及[隐私说明](README.md#跨机与隐私)。
+
 ## [1.5.3](https://github.com/GuChenkano/orca-fleet-monitor-Simplified-Chinese/releases/tag/v1.5.3) · 2026-12-17
 
 - 在「设备 → 概览」的内存卡下方新增 **Agent Speed**。表盘、生成状态、工具数和今日统计只显示所选设备的读数。
@@ -18,6 +28,32 @@
 ## 1.5.1 · 简中基线
 
 - 汉化设备面板、图表、进程筛选、内存提醒、设置及命令。下方为上游原始版本记录。
+
+## 1.6.1
+
+Fleet Monitor in every language Orca comes in.
+
+- The panel, the status bar item and memory alerts are in English, Simplified Chinese (简体中文), Traditional Chinese (繁體中文), Korean (한국어), Japanese (日本語), Spanish (Español), French (Français), Portuguese (Português), Russian (Русский), Turkish (Türkçe) and German (Deutsch): every language Orca itself comes in. By default Fleet Monitor follows Orca's own language; a new setting, **Language**, picks one instead. ([#15](https://github.com/mswdev/orca-fleet-monitor/issues/15))
+- The translations were written with an AI translator agent, using Orca's own translation of each language for its terms; native speakers' corrections are welcome.
+- Until a panel opens, the status bar and alerts follow the operating system's language: Orca tells only panels its own.
+- Setting names and command names stay in English, because Orca shows them as the manifest writes them.
+- Every string is in one file per language in `panel/locales/`; a new language is one more file there.
+- The new setting counts as new access, so Orca asks you to approve the update.
+
+935 tests.
+
+## 1.6.0
+
+Which version of Orca each machine runs, and taller graphs on the cards.
+
+- Each machine's card shows which version of Orca it runs, small at its bottom right. It is red when another of your machines runs a newer one, and pointing at it names that machine. The detail's System section lists it as **Orca version**, and an offline machine's detail keeps the last one known.
+- The version comes from `orca status`, asked of each machine every 5 minutes while a panel is open, and at once when one comes back from offline. Orca does not say which releases exist, so a machine is out of date only against your others.
+- A machine's Orca version shows whether or not Fleet Monitor is installed on it.
+- The graphs on each card are a little taller, 36 px instead of 28.
+- The README says that a server on Orca's headless server stays at the basic level, because that server does not load plugins yet.
+- 1.6.0 asks for no new access, so an update keeps its approval.
+
+907 tests.
 
 ## 1.5.1
 

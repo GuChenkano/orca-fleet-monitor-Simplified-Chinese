@@ -65,7 +65,8 @@ export function placeFrame(frame, w, h, pad = 0) {
   for (const p of frame.points) {
     const x = Math.min(w, ((p.t - frame.start) / span) * w)
     // Two points at one place (a frame in motion) would make a vertical step: the later one wins.
-    if (prev && x - prev.x < 0.05 && !gapBetween(prev, p)) run.pop()
+    // Speed 已在采样端按分钟压缩；即使不足 0.05 个横坐标单位，短峰和末点也要同时可见。
+    if (prev && (frame.preserveSamples ? x <= prev.x : x - prev.x < 0.05) && !gapBetween(prev, p)) run.pop()
     else if (prev && gapBetween(prev, p)) {
       runs.push(run)
       run = []
@@ -243,16 +244,18 @@ export function tweenFrame(from, to, k) {
   if (!from || k >= 1) return to
   if (k <= 0) return from
   const before = new Map(from.points.map((p) => [p.key, p]))
+  // 如果原末点成为新峰值，沿用该样本本身的高度，不能从上一个峰值重新升起。
+  const samples = to.preserveSamples ? new Map(from.points.map((p) => [p.sampleAt, p])) : null
   const keys = new Set(to.points.map((p) => p.key))
   const points = to.points.map((p) => {
-    const q = before.get(p.key) ?? { t: p.t, ...(valueAt(from.points, p.t) ?? p) }
+    const q = samples?.get(p.sampleAt) ?? before.get(p.key) ?? { t: p.t, ...(valueAt(from.points, p.t) ?? p) }
     // Which minute a point is in, and whether it is the newest reading, hold through the move:
     // a gap stays a gap while the chart glides.
     return { ...p, t: lerp(q.t, p.t, k), v: lerp(q.v, p.v, k), lo: lerp(q.lo, p.lo, k), hi: lerp(q.hi, p.hi, k) }
   })
   for (const p of from.points) if (!keys.has(p.key)) points.push(p)
   points.sort((a, b) => a.t - b.t)
-  return { start: lerp(from.start, to.start, k), end: lerp(from.end, to.end, k), count: Math.max(from.count, to.count), points }
+  return { ...to, start: lerp(from.start, to.start, k), end: lerp(from.end, to.end, k), count: Math.max(from.count, to.count), points }
 }
 
 /** Ease-out cubic: quick to start, settling softly. */

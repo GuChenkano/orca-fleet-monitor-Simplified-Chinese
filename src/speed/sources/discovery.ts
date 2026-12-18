@@ -1,7 +1,7 @@
 // Session locations and filename rules: agent-speed METRICS §§2, 4 (MIT, © 2026 zoefix).
 import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
-import { lstat, readdir, readFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
 import type { ScanOptions } from '../types.ts'
 import { object } from './session.ts'
 import type { Row } from './session.ts'
@@ -45,23 +45,58 @@ export async function document(path: string, limit?: number, signal?: AbortSigna
   } catch { /* a whole-document writer may still be replacing its snapshot */ }
 }
 
-export async function entries(dir: string, signal?: AbortSignal) {
+/** 仅直采启用。先逐层检查再访问子目录，不先跟随联接去枚举目标。每轮只验证一次公共祖先。 */
+export class DefaultPaths {
+  private home: string
+  private checked = new Map<string, Promise<boolean>>()
+
+  constructor(home: string) { this.home = resolve(home) }
+  reset(): void { this.checked.clear() }
+
+  async allows(dir: string): Promise<boolean> {
+    if (process.platform === 'win32' && !/^[a-z]:\\/i.test(this.home)) return false
+    const name = relative(this.home, dir)
+    if (isAbsolute(name) || name === '..' || name.startsWith('..' + sep)) return false
+    return this.check(dir)
+  }
+
+  private check(dir: string): Promise<boolean> {
+    let result = this.checked.get(dir)
+    if (!result) {
+      result = this.verify(dir)
+      this.checked.set(dir, result)
+    }
+    return result
+  }
+
+  private async verify(dir: string): Promise<boolean> {
+    const parent = dirname(dir)
+    if (parent !== dir && !await this.check(parent)) return false
+    const info = await lstat(dir).catch(() => null)
+    if (!info?.isDirectory() || info.isSymbolicLink()) return false
+    const path = await realpath(dir).catch(() => null)
+    return path !== null && relative(dir, path) === ''
+  }
+}
+
+export async function entries(dir: string, signal?: AbortSignal, scope?: DefaultPaths) {
   if (signal?.aborted) return []
-  const stat = await lstat(dir).catch(() => null)
-  return stat?.isDirectory() && !signal?.aborted ? readdir(dir, { withFileTypes: true }).catch(() => []) : []
+  const allowed = scope ? await scope.allows(dir) : (await lstat(dir).catch(() => null))?.isDirectory()
+  return allowed && !signal?.aborted ? readdir(dir, { withFileTypes: true }).catch(() => []) : []
 }
 
 export function wants(options: ScanOptions, source: string) {
   return !options.sources?.length || options.sources.includes(source)
 }
 
-export async function locations(options: ScanOptions) {
-  const { home, roots = {}, signal } = options
+export async function locations(options: ScanOptions, scope = options.defaultPathsOnly ? new DefaultPaths(options.home) : undefined) {
+  const { home, signal } = options
+  const roots = options.defaultPathsOnly ? {} : options.roots ?? {}
   async function folders(dir: string) {
-    return (await entries(dir, signal)).filter(e => e.isDirectory()).map(e => join(dir, e.name))
+    return (await entries(dir, signal, scope)).filter(e => e.isDirectory()).map(e => join(dir, e.name))
   }
   // Only the actual host home may use host overrides. An isolated home (including tests) stays isolated.
-  const env = resolve(home) === resolve(homedir()) ? process.env : {}
+  const env = !options.defaultPathsOnly && resolve(home) === resolve(homedir()) ? process.env : {}
   const data = env.XDG_DATA_HOME || join(home, '.local/share')
   const windows = process.platform === 'win32' && !home.startsWith('\\\\wsl.localhost\\')
   const config = windows ? env.APPDATA || join(home, 'AppData/Roaming')
@@ -128,7 +163,7 @@ export async function locations(options: ScanOptions) {
   if (active('openclaw') || active('codex')) {
     const base = env.OPENCLAW_HOME || home
     const states = env.OPENCLAW_STATE_DIR ? [env.OPENCLAW_STATE_DIR]
-      : (await entries(base, signal)).filter(e => e.isDirectory() && /^\.openclaw(?:-(?!default$)[a-z0-9][a-z0-9_-]{0,63})?$/i.test(e.name)).map(e => join(base, e.name))
+      : (await entries(base, signal, scope)).filter(e => e.isDirectory() && /^\.openclaw(?:-(?!default$)[a-z0-9][a-z0-9_-]{0,63})?$/i.test(e.name)).map(e => join(base, e.name))
     for (const state of [...states, ...roots.openclaw ?? []]) {
       const agents = basename(state) === 'openclaw-agent.sqlite' ? [resolve(state, '..')]
         : basename(state) === 'agent' ? [state] : (await folders(join(state, 'agents'))).filter(p => !basename(p).startsWith('.')).map(p => join(p, 'agent'))
@@ -168,7 +203,7 @@ export async function locations(options: ScanOptions) {
       }
     }
   }
-  return { dirs, files, bitfun }
+  return { dirs, files, bitfun, scope }
 }
 
 // Yield in pages. A large archive cannot monopolize a tick or create unbounded stat requests.
@@ -183,7 +218,7 @@ export async function* discover(roots: Awaited<ReturnType<typeof locations>>, si
     const stack = ['']
     while (stack.length) {
       const prefix = stack.pop()!
-      const children = await entries(join(root.path, prefix), signal)
+      const children = await entries(join(root.path, prefix), signal, roots.scope)
       if (signal?.aborted) return []
       for (const e of children) {
         if (e.name.startsWith('.') || /^(auth|credentials?|accounts?|tokens?)\./i.test(e.name)) continue

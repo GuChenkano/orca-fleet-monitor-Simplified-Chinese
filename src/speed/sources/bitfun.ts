@@ -1,6 +1,6 @@
 // OpenBitFun ledger and accepted-round timing. agent-speed METRICS §4.21 (MIT, © 2026 zoefix).
 import { join } from 'node:path'
-import { document, entries } from './discovery.ts'
+import { document, entries, type DefaultPaths } from './discovery.ts'
 import { count, list, ms, project, Session, str, tag, timestamp, tokens } from './session.ts'
 import type { Ledger, Row } from './session.ts'
 
@@ -8,8 +8,10 @@ export class BitFun {
   ledger: Ledger
   homes: string[]
   folders?: Map<string, string>
+  private paths?: DefaultPaths
 
-  constructor(ledger: Ledger, homes: string[] = []) {
+  constructor(ledger: Ledger, homes: string[] = [], paths?: DefaultPaths) {
+    this.paths = paths
     this.ledger = ledger
     this.homes = homes
   }
@@ -26,11 +28,11 @@ export class BitFun {
     const folders = this.folders ?? new Map<string, string>()
     if (!this.folders) for (const home of this.homes) {
       const root = join(home, 'projects')
-      for (const dir of await entries(root, signal)) {
+      for (const dir of await entries(root, signal, this.paths)) {
         if (signal?.aborted) return
         if (!dir.isDirectory()) continue
         const base = join(root, dir.name, 'sessions')
-        for (const session of await entries(base, signal)) {
+        for (const session of await entries(base, signal, this.paths)) {
           if (session.isDirectory() && !folders.has(session.name)) {
             folders.set(session.name, join(base, session.name))
           }
@@ -41,7 +43,8 @@ export class BitFun {
     this.folders = folders
     for (const [id, records] of groups) {
       const s = new Session(this.ledger, 'openbitfun', path + '#' + id)
-      const dir = folders.get(id)
+      const sessionDir = folders.get(id)
+      const dir = sessionDir && (!this.paths || await this.paths.allows(sessionDir)) ? sessionDir : undefined
       const meta = dir && await document(join(dir, 'metadata.json'), 16 << 20, signal)
       const info = meta && meta.sessionId === id ? meta : {}
       const child = info.sessionKind === 'subagent' || info.relationship?.kind === 'subagent'
@@ -55,7 +58,7 @@ export class BitFun {
       const turns = new Map<string, Row[]>()
       if (dir && (!meta || meta.sessionId === id)) {
         const folder = join(dir, 'turns')
-        const names = (await entries(folder, signal)).map(e => e.name).filter(x => /^turn-\d{4,}\.json$/.test(x))
+        const names = (await entries(folder, signal, this.paths)).map(e => e.name).filter(x => /^turn-\d{4,}\.json$/.test(x))
           .sort((a, b) => Number(b.slice(5, -5)) - Number(a.slice(5, -5)))
         for (const name of names) {
           if (!wanted.size || signal?.aborted) break

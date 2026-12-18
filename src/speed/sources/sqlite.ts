@@ -64,6 +64,7 @@ export class DatabaseReader {
   sessions = new Map<string, Session>()
   cursor = 0
   paging = false
+  available = false
   agy?: Antigravity
 
   constructor(ledger: Ledger, file: File) {
@@ -73,10 +74,11 @@ export class DatabaseReader {
   }
 
   async read(wal: boolean, signal?: AbortSignal): Promise<boolean> {
+    this.available = false
     const { path, source } = this.file
     const sqlite = process.getBuiltinModule('node:sqlite')
     if (!sqlite) {
-      this.ledger.warnings.add('当前环境不支持读取 SQLite 会话')
+      this.ledger.warnings.add('speed.warning.sqlite')
       return true
     }
     // A cold WAL database opened with mode=ro alone can create -shm/-wal. Never
@@ -87,6 +89,7 @@ export class DatabaseReader {
     const db = new sqlite.DatabaseSync(uri, { readOnly: true })
     try {
       db.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=40')
+      this.available = true
       if (this.agy) return this.agy.page(db)
       const sql = query(db, source)
       const rowid = source === 'devin' ? 'm.row_id' : 'm.rowid'

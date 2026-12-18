@@ -1,3 +1,5 @@
+import { setLanguage } from '../panel/i18n.mjs'
+setLanguage('zh-CN')
 // End-to-end metrics with an in-memory scanner. No user home or paired host.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -179,6 +181,43 @@ test('unlinked quotas remain separate across hosts even for the same source and 
   await second.stop()
 })
 
+test('真实日志扫描：空目录缺测，有效来源无增量为空闲，来源删除后立即断流，恢复不连旧线', async t => {
+  const home = await temporaryHome(t)
+  const dir = join(home, '.codex/sessions')
+  const path = join(dir, 'current.jsonl')
+  await mkdir(dir, { recursive: true })
+  let time = now
+  const monitor = new SpeedRuntime({ home, directory: () => home, createScanner, createEngine }, () => time)
+  t.after(() => monitor.stop())
+  const metric = () => monitor.overview(entries).machines[0]
+  const log = id => writeFile(path, JSON.stringify({ type: 'token_usage_record', timestamp: new Date(time).toISOString(),
+    payload: { response_id: id, usage: { output_tokens: 90 } } }) + '\n')
+  await monitor.configure({ ...enabled, speedHistory: false, speedSources: 'codex' })
+  assert.equal(metric().state, 'unavailable')
+  time += 10_000
+  await log('first')
+  await monitor.tick()
+  assert.equal(metric().state, 'ready')
+  time += 6000
+  await monitor.tick()
+  assert.deepEqual([metric().rate, metric().requests], [0, 0])
+  time += 1000
+  await unlink(path)
+  await monitor.tick()
+  assert.equal(metric().state, 'unavailable')
+  time += 10_000
+  await log('second')
+  await monitor.tick()
+  assert.deepEqual(metric().history.t, [time])
+  time += 121_000
+  await monitor.tick()
+  assert.equal(metric().state, 'ready', '未变化的文件移出快速轮询后仍可读')
+  await unlink(path)
+  time += 11_000
+  await monitor.tick()
+  assert.equal(metric().state, 'unavailable', '下一轮发现后，旧缓存游标不能作为来源仍然存在的证据')
+})
+
 test('a simulated running WSL home uses repeated scans past 160 files and is cancelled on opt-out', async t => {
   const home = await temporaryHome(t)
   const dir = join(home, '.codex/sessions')
@@ -264,8 +303,8 @@ test('missing native SQLite and Zstd only skip the affected stores', async t => 
   try {
     const batch = await createScanner().scan({ home, now, sources: ['codex', 'opencode'], roots: { opencode: [dir] } })
     assert.deepEqual(batch.responses.map(r => r.output), [40])
-    assert.match(batch.warnings.join(' '), /SQLite/)
-    assert.match(batch.warnings.join(' '), /zstd/)
+    assert.ok(batch.warnings.includes('speed.warning.sqlite'))
+    assert.ok(batch.warnings.includes('speed.warning.zstd'))
   } finally {
     Object.defineProperty(zlib, 'createZstdDecompress', descriptor)
     syncBuiltinESMExports()

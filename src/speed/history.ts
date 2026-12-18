@@ -3,6 +3,7 @@
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { datePattern, dayKey, digest, field, fingerprint, localDay, packDay, sumDays, unpackDay } from './data.ts'
+import type { DirectPart } from './pair.ts'
 import type { Batch, Daily, Reading } from './types.ts'
 
 type Analyzer = { ingest(batch: Batch): void; history(): Daily[] }
@@ -12,6 +13,8 @@ export class SpeedHistory {
   private directory: string | null
   private rows = new Map<string, Map<string, Daily>>()
   private keys = new Map<string, Set<string>>()
+  // 直采按设备、日期和来源保存已收指纹及其合计，不落盘逐条计量。
+  private direct = new Map<string, { keys: Set<string>; total: Daily }>()
   private owner = new Map<string, string>()
   private baseline = new Map<string, { row: Daily; pending: Set<string> }>()
   private added = new Set<string>()
@@ -44,16 +47,21 @@ export class SpeedHistory {
               this.keys.set(key, ids)
               this.baseline.set(key, { row, pending: new Set(ids) })
               for (const id of ids) this.owner.set(id, key)
+            } else if (entry[2]) {
+              const total = unpackDay(entry[2][0])
+              if (dayKey(total) !== key) throw new Error('无效直采日期或来源')
+              const keys = new Set<string>((entry[2][1] as unknown[]).map(id => field(id, fingerprint)))
+              this.direct.set(host + '/' + key, { keys, total })
             }
             this.put(host, row)
           }
         } catch {
-          this.warning = '部分历史损坏，将从可用日志重建。'
+          this.warning = 'speed.warning.historyCorrupt'
         }
       }
       this.dirty.clear()
     } catch {
-      this.warning = '无法打开历史目录，本次仅在内存中统计。'
+      this.warning = 'speed.warning.historyOpen'
       this.directory = null
     }
   }
@@ -72,6 +80,47 @@ export class SpeedHistory {
   remote(id: string, days: Daily[]): void {
     const host = digest(id)
     for (const row of days) this.put(host, row)
+  }
+
+  /** 已收逐项指纹取并集；汇总仅作未收完所有页时的保底值，不能把旧合计再加到并集。 */
+  collected(id: string, days: Daily[], parts: DirectPart[]): void {
+    const host = digest(id)
+    const touched = new Set<string>()
+    for (const [date, source, fingerprint, input, output, requests, duration, cost] of parts) {
+      const key = date + '/' + source
+      const name = host + '/' + key
+      let seen = this.direct.get(name)
+      if (!seen) {
+        seen = { keys: new Set(), total: sumDays([], date, source) }
+        this.direct.set(name, seen)
+      }
+      if (seen.keys.has(fingerprint)) continue
+      seen.keys.add(fingerprint)
+      const row = seen.total
+      row.requests += requests
+      row.input += input
+      row.output += output
+      if (duration) { row.measuredOutput += output; row.measuredMs += duration }
+      if (cost === null) row.unpriced += requests
+      else row.usd = ((row.usd ?? 0) * 1e6 + cost) / 1e6
+      this.dirty.add(date)
+      touched.add(key)
+    }
+    for (const day of days) {
+      const key = dayKey(day)
+      const old = this.rows.get(host)?.get(key)
+      if (!old || day.requests > old.requests || (day.requests === old.requests && day.output >= old.output)) {
+        this.put(host, old && old.peak > day.peak ? { ...day, peak: old.peak, peakAt: old.peakAt } : day)
+      }
+      touched.add(key)
+    }
+    for (const key of touched) {
+      const total = this.direct.get(host + '/' + key)?.total
+      const old = this.rows.get(host)?.get(key)
+      if (total && (!old || total.requests > old.requests)) {
+        this.put(host, { ...total, peak: old?.peak ?? 0, peakAt: old?.peakAt ?? null })
+      }
+    }
   }
 
   // A cold scan may replay one day over many batches. Replace its stored
@@ -160,7 +209,11 @@ export class SpeedHistory {
       for (const [host, days] of this.rows) {
         for (const [key, row] of days) {
           const file = files.get(row.date)
-          if (file) file.push(host === LOCAL ? [host, packDay(row), Array.from(this.keys.get(key) ?? [])] : [host, packDay(row)])
+          if (!file) continue
+          const seen = this.direct.get(host + '/' + key)
+          if (host === LOCAL) file.push([host, packDay(row), Array.from(this.keys.get(key) ?? [])])
+          else if (seen) file.push([host, packDay(row), [packDay(seen.total), Array.from(seen.keys)]])
+          else file.push([host, packDay(row)])
         }
       }
       for (const [date, rows] of files) {
@@ -170,7 +223,7 @@ export class SpeedHistory {
       }
     }).catch(() => {
       for (const date of changed) this.dirty.add(date)
-      this.warning = '历史写入失败，当前读数仍可查看。'
+      this.warning = 'speed.warning.historyWrite'
     })
     return this.saving
   }

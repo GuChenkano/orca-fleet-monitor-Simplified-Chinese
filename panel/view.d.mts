@@ -7,7 +7,7 @@ export const REPOSITORY_URL: string
 
 export type FleetViewOptions = {
   /** `watchProcesses` feeds a machine's Activity tab; without it the list stays loading. */
-  binding: Pick<FleetBinding, 'current' | 'subscribe' | 'retry' | 'refresh'> & Partial<Pick<FleetBinding, 'watchProcesses' | 'watchSpeed' | 'openSpeed'>>
+  binding: Pick<FleetBinding, 'current' | 'subscribe' | 'retry' | 'refresh'> & Partial<Pick<FleetBinding, 'watchProcesses' | 'watchSpeed' | 'watchSpeedOverview' | 'openSpeed'>>
   /** This frame's clock; Date.now when not given. */
   now?: () => number
   setInterval?: (fn: () => void, ms: number) => unknown
@@ -35,6 +35,8 @@ export type FleetViewHandle = {
   show(id: string | null): void
   /** Shows a tab of the machine on screen (when it has tabs), without moving focus. */
   showTab(tab: 'overview' | 'activity'): void
+  /** Draws everything again (after the language changes). */
+  redraw(): void
   dispose(): void
 }
 

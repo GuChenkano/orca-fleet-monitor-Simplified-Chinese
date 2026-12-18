@@ -11,8 +11,9 @@
 // - At most 6 notifications an hour per machine, with room always kept for a critical alert and for
 //   "stopped answering".
 import { neutralizeBidi } from './bounds.ts'
-import { gbText, HEALTH_LABELS, memoryReasons, PRESSURE_LABELS, rank, type HealthSettings, type MemoryRules } from './health.ts'
+import { gbText, memoryReasons, rank, type HealthSettings, type MemoryRules } from './health.ts'
 import type { HealthLevel, LostReading, MachineState } from './model.ts'
+import { joinReasons, t } from '../panel/i18n.mjs'
 
 /** Readings in a row at strained before it alerts. */
 export const ALERT_CONFIRM_READINGS = 2
@@ -106,7 +107,7 @@ export function oneLine(text: string): string {
   return neutralizeBidi(text.replace(CONTROLS, ' ')).replace(/\s+/g, ' ').trim()
 }
 
-const plainName = (name: string, id: string): string => clip(oneLine(name) || oneLine(id) || '已配对设备', NAME_MAX)
+const plainName = (name: string, id: string): string => clip(oneLine(name) || oneLine(id) || t('alert.someMachine'), NAME_MAX)
 
 export class MemoryAlerts {
   private readonly deps: AlertDeps
@@ -175,10 +176,13 @@ export class MemoryAlerts {
     track.sent.push({ at: now, kind: 'lost' })
     track.lastLost = { at: now, level }
     const name = plainName(event.name, event.id)
-    const title = event.how === 'stale' ? `${name} 读数中断` : `${name} 无响应`
-    const ago = event.lastReadingAt === null ? '' : `（${agoText(Math.max(0, now - event.lastReadingAt))}前）`
-    const why = event.how === 'stale' ? 'Orca 仍能连接此设备，但已收不到它的 Fleet Monitor 读数。' : ''
-    const body = `上次读数${ago}：${oneLine(event.summary)}。${why}`
+    const title = t(event.how === 'stale' ? 'alert.staleTitle' : 'alert.goneTitle', { name })
+    const why = event.how === 'stale' ? t('alert.staleWhy') : ''
+    const summary = oneLine(event.summary)
+    const body =
+      event.lastReadingAt === null
+        ? t('alert.lostBody', { summary, why })
+        : t('alert.lostBodyAgo', { ago: agoText(Math.max(0, now - event.lastReadingAt)), summary, why })
     return {
       id: event.id,
       name: event.name,
@@ -192,14 +196,14 @@ export class MemoryAlerts {
   /** The notification "Fleet Monitor: Send a test alert" shows, through the same path. Not
    *  counted against any machine. */
   testNotice(): AlertNotice {
-    const off = this.deps.enabled() ? '' : 'Fleet Monitor 设置中的“内存不足提醒”已关闭，因此实际发生内存不足时不会通知。'
+    const off = this.deps.enabled() ? '' : t('alert.testOff')
     return {
       id: 'test',
       name: 'test',
       level: 'strained',
       kind: 'test',
-      title: '测试提醒：这不是真实告警',
-      body: `你运行了“Fleet Monitor：发送测试提醒”。看到此通知表示本机能收到 Fleet Monitor 的内存提醒。${off}`
+      title: t('alert.testTitle'),
+      body: t('alert.testBody', { off })
     }
   }
 
@@ -245,30 +249,36 @@ export class MemoryAlerts {
     const name = plainName(reading.name, reading.id)
     const pressure = memory?.kind === 'used' ? memory.pressurePercent : memory?.kind === 'pressure' ? memory.percent : null
     let headline: string
-    if (mac?.pressure === 'warning' || mac?.pressure === 'critical') headline = `内存压力${PRESSURE_LABELS[mac.pressure]}`
-    else if (typeof pressure === 'number') headline = `内存压力 ${Math.round(pressure)}%`
-    else headline = `内存${HEALTH_LABELS[level]}`
+    if (mac?.pressure === 'warning' || mac?.pressure === 'critical') headline = t('summary.pressureLevel', { level: t(`pressure.${mac.pressure}`) })
+    else if (typeof pressure === 'number') headline = t('summary.pressure', { pct: Math.round(pressure) })
+    else headline = t('alert.memoryLevel', { level: t(`level.${level}`) })
     // Only a Mac's own reading is RAM in use; Orca's figure on a Mac is pressure, and is never
     // called "used".
     let numbers: string
     if (memory?.kind === 'used') {
-      numbers = `RAM 已用 ${gbText(memory.used)} / ${gbText(memory.total)} GB`
-      if (mac?.swapUsed !== null && mac?.swapUsed !== undefined) numbers += `，已用交换空间 ${gbText(mac.swapUsed)} GB`
+      numbers = t('summary.used', { used: gbText(memory.used), total: gbText(memory.total) })
+      if (mac?.swapUsed !== null && mac?.swapUsed !== undefined) numbers += t('punct.comma') + t('summary.swap', { gb: gbText(mac.swapUsed) })
     } else if (memory?.kind === 'pressure') {
-      numbers = `内存压力 ${Math.round(memory.percent)}%，RAM 共 ${gbText(memory.total)} GB`
+      numbers = t('alert.pressureNumbers', { pct: Math.round(memory.percent), total: gbText(memory.total) })
     } else {
-      numbers = memory ? `内存占用 ${Math.round(memory.percent)}%（共 ${gbText(memory.total)} GB）` : ''
+      numbers = memory ? t('alert.memoryNumbers', { pct: Math.round(memory.percent), total: gbText(memory.total) }) : ''
     }
     const why = memoryReasons(memory, this.deps.health(), this.deps.memoryRules()).reasons
-    const still = kind === 'reminder' ? '内存仍处于危急状态。' : ''
-    const late = now - reading.at > 30_000 ? `（${agoText(now - reading.at)}前读取）` : ''
-    const body = [still, numbers ? `${numbers}${late}。` : '', why.length > 0 ? `内存${HEALTH_LABELS[level]}：${why.join('；')}。` : ''].join('')
+    const still = kind === 'reminder' ? t('alert.still') : ''
+    const late = now - reading.at > 30_000 ? t('alert.late', { ago: agoText(now - reading.at) }) : ''
+    const body = [
+      still,
+      numbers ? t('alert.sentence', { text: `${numbers}${late}` }) : '',
+      why.length > 0 ? t('alert.why', { level: t(`level.${level}`), why: joinReasons(why) }) : ''
+    ]
+      .filter(Boolean)
+      .join(t('punct.sentence'))
     return {
       id: reading.id,
       name: reading.name,
       level,
       kind,
-      title: clip(`${name}：${headline}`, TITLE_MAX),
+      title: clip(t('alert.title', { name, headline }), TITLE_MAX),
       body: clip(oneLine(body), BODY_MAX)
     }
   }
@@ -277,7 +287,7 @@ export class MemoryAlerts {
 /** "20 s", "3 min", "2 h". */
 function agoText(ms: number): string {
   const s = Math.round(ms / 1000)
-  if (s < 90) return `${s}秒`
+  if (s < 90) return t('unit.seconds', { n: s })
   const min = Math.round(s / 60)
-  return min < 90 ? `${min}分钟` : `${Math.round(min / 60)}小时`
+  return min < 90 ? t('unit.minutes', { n: min }) : t('unit.hours', { n: Math.round(min / 60) })
 }

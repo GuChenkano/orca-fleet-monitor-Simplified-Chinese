@@ -9,6 +9,11 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { zstdCompressSync } from 'node:zlib'
 import { createScanner } from '../src/speed/sources.ts'
+import { createEngine } from '../src/speed/engine.ts'
+import { SpeedRuntime } from '../src/speed/runtime.ts'
+import { decodeSpeed, encodeSpeed, SPEED_PREFIX } from '../src/speed/pair.ts'
+import { summary } from '../src/speed/collector.ts'
+import type { MachineEntry } from '../src/poller.ts'
 import type { Batch } from '../src/speed/types.ts'
 
 const now = Date.now()
@@ -29,6 +34,61 @@ async function put(path: string, contents: string | Buffer) {
   await mkdir(dirname(path), { recursive: true })
   await writeFile(path, contents)
 }
+
+test('损坏的唯一日志、未就绪的 WAL 不能续报空闲；其余可读来源和恢复同步到本机、配对和状态栏', () => sample(async home => {
+  let time = now, seq = 0
+  const options = { speedEnabled: true, speedHistory: false, speedShare: true, speedPaired: true, speedShowNet: false,
+    speedSources: 'gemini,codex,opencode' }
+  const run = (root: string) => new SpeedRuntime({ home: root, directory: () => assert.fail(), createEngine, createScanner }, () => time)
+  const tx = run(home), rx = run(join(home, 'empty'))
+  const entries = ['local', 'remote'].map(kind => ({ state: { id: kind, kind, online: true } })) as MachineEntry[]
+  const log = join(home, '.codex/sessions/log.jsonl')
+  const doc = join(home, '.gemini/tmp/demo/chats/log.json')
+  const db = join(home, '.local/share/opencode/opencode.db')
+  const write = (id: string) => put(log, lines(codex(time - now - 1000, 'event_msg', { type: 'task_started' }), usage(time - now, id, 90)))
+  const check = async (delta: number, rate: number | null) => {
+    time += delta
+    await tx.tick()
+    const line = tx.publish('tx', ++seq)!
+    rx.receive('remote', [{ line, ts: time }], time)
+    const local = tx.overview(entries).machines[0]!, peer = rx.overview(entries).machines[1]!
+    const expected = rate === null ? 'unavailable' : 'ready'
+    assert.deepEqual([local.state, peer.state, local.rate, peer.rate], [expected, expected, rate, rate])
+    assert.equal(tx.localFrame()?.rate ?? null, rate)
+    const detail = tx.snapshot('local', entries, time)
+    assert.equal(detail.sampled, rate !== null)
+    assert.equal(detail.rate, rate ?? 0)
+    assert.equal(decodeSpeed(line)!.frame?.rate ?? null, rate)
+  }
+  try {
+    await write('a')
+    await tx.configure(options)
+    await rx.configure(options)
+    await check(0, 30)
+    await put(log, '{\n')
+    await check(1000, null)
+    await check(10_000, null)
+    await put(doc, JSON.stringify({ messages: [{ id: 'u', type: 'user', timestamp: stamp(20_000) },
+      { id: 'a', type: 'gemini', timestamp: stamp(21_000), tokens: { output: 90 } }] }))
+    await check(10_000, 30)
+    await check(5000, 0)
+    await put(doc, '{\n')
+    await check(1000, null)
+    await check(10_000, null)
+    await put(db, '')
+    await put(db + '-wal', '')
+    await write('b')
+    await check(1000, 30)
+    await check(10_000, 0)
+    await fs.unlink(log)
+    await check(1000, null)
+    await check(20_000, null)
+    await write('c')
+    await check(10_000, 0)
+    await appendFile(log, '{\n')
+    await check(1000, 0)
+  } finally { await tx.stop(); await rx.stop() }
+}))
 
 // Abort on a real, in-flight directory or metadata lookup. A timer would race
 // the filesystem and could pass without ever reaching the intended reader.
@@ -293,6 +353,12 @@ test('OpenCode follows WAL updates, corrects streamed usage, and never creates c
   const before = await readdir(dirname(path))
   assert.equal((await createScanner().scan(opts)).responses.length, 1)
   assert.deepEqual(await readdir(dirname(path)), before)
+  // 模拟写入端只留下 WAL，随后又回到无 WAL 的可读数据库。
+  await writeFile(path + '-wal', '')
+  assert.equal((await scanner.scan(opts)).readable, false)
+  await fs.unlink(path + '-wal')
+  assert.equal((await scanner.scan(opts)).readable, true)
+  assert.deepEqual(await readdir(dirname(path)), before)
 }))
 
 test('bounded cold scan resumes at a chunk boundary, skips credentials, and respects an aborted scan', () => sample(async home => {
@@ -303,7 +369,7 @@ test('bounded cold scan resumes at a chunk boundary, skips credentials, and resp
   assert.equal((await scanner.scan({ home, now, signal: AbortSignal.abort() })).responses.length, 0)
   const first = await scanner.scan({ home, now })
   assert.equal(first.responses.length, 1)
-  assert.ok(first.warnings.some(s => s.includes('分批')))
+  assert.ok(first.warnings.includes('speed.warning.batching'))
   assert.equal((await scanner.scan({ home, now, signal: AbortSignal.abort() })).responses.length, 0)
   const second = await scanner.scan({ home, now })
   assert.equal(second.responses.length, 1)
@@ -374,4 +440,180 @@ test('Gemini snapshot revisions update one stable key and discard unrelated JSON
   assert.equal(second.responses[0].key, first.responses[0].key)
   assert.deepEqual([second.responses[0].output, second.responses[0].startMs], [120, now - 2500])
   assert.equal(second.agents[0].phase, 'idle')
+}))
+
+test('仅直采拒绝祖先目录联接、指定额外根，以及扫描间被替换的目录和缓存队列', () => sample(async dir => {
+  const base = await fs.realpath(dir)
+  const home = join(base, '用户')
+  const outside = join(base, '范围外')
+  const log = '.codex/sessions/log.jsonl'
+  const options = { home, now, defaultPathsOnly: true, sources: ['codex'] }
+  await put(join(home, log), lines(usage(-100, '内', 19)))
+  await put(join(outside, log), lines(usage(-100, '外', 137)))
+  const scanner = createScanner()
+  const result = await scanner.scan({ ...options, roots: { codex: [join(outside, '.codex/sessions')] } })
+  assert.deepEqual(result.responses.map(r => r.output), [19])
+  const queued = createScanner()
+  await Promise.all(Array.from({ length: 160 }, (_, index) => writeFile(join(home, '.codex/sessions', index + '.jsonl'), lines(usage(-20, '记录' + index)))))
+  await writeFile(join(home, log), lines(usage(-10, '末条', 21)))
+  await utimes(join(home, log), new Date(now + 1000), new Date(now + 1000))
+  assert.ok((await queued.scan(options)).replaying)
+  const source = join(home, '.codex')
+  const kind = process.platform === 'win32' ? 'junction' : 'dir'
+  await rename(source, join(home, '原目录'))
+  await fs.symlink(join(outside, '.codex'), source, kind)
+  const cached = await scanner.scan({ ...options, roots: { codex: [join(outside, '.codex/sessions')] }, now: now + 1000 })
+  assert.equal(cached.readable, false)
+  assert.equal(cached.responses.length, 0)
+  assert.equal((await queued.scan({ ...options, now: now + 1000 })).responses.length, 0, '旧队列不得访问联接后的同名文件')
+  const cold = await createScanner().scan(options)
+  assert.equal(cold.readable, false)
+  assert.equal(cold.responses.length, 0)
+  const ordinary = await scanner.scan({ ...options, defaultPathsOnly: false })
+  assert.deepEqual(ordinary.responses.map(r => r.output), [137], '普通本机扫描保留原有路径规则')
+  const linkedHome = join(base, '用户联接')
+  await fs.symlink(outside, linkedHome, kind)
+  assert.equal((await scanner.scan({ ...options, home: linkedHome })).responses.length, 0)
+}))
+
+test('直采分批回放只更新实时，完整历史跨提前停止保留；异常日期只能在发送前剔除', () => sample(async dir => {
+  const base = await fs.realpath(dir)
+  const home = join(base, '模拟远端')
+  const stamp = new Date(now).setHours(12, 0, 0, 0)
+  const options = { home, now: stamp, defaultPathsOnly: true, sources: ['codex'] }
+  const id = 'remote', key = 'b'.repeat(24), run = '1234567890abcdef'
+  const settings = { speedEnabled: true, speedHistory: true, speedShowNet: false }
+  const entries = [{ state: { kind: 'remote', id, name: '模拟机', online: true } }] as MachineEntry[]
+  const speed = new SpeedRuntime({ home: join(base, '本机'), directory: () => join(base, '存档'), createEngine, createScanner }, () => stamp)
+  const history = () => speed.history(id, undefined, entries).days.map(d => [d.requests, d.output])
+  const restore = async () => { await speed.stop(); await speed.configure(settings); speed.authorize(id, key) }
+  const packet = (engine: ReturnType<typeof createEngine>, seq: number) => encodeSpeed({ run, seq, now: stamp,
+    account: '', frame: summary(engine.frame(stamp)), measurements: new Map(), history: engine.history(), cursor: 0 }).line
+  const send = (line: string) => speed.receive(id, [{ line }], stamp, { key, run })
+  const path = join(home, '.codex/sessions')
+  const record = (i: number, at: number) => lines(
+    codex(at - now - 3000, 'event_msg', { type: 'task_started' }), usage(at - now - 500, '请求' + i, 100))
+  await mkdir(path, { recursive: true })
+  for (let i = 0; i < 161; i++) await writeFile(join(path, i + '.jsonl'), record(i, stamp))
+  const scanner = createScanner(), engine = createEngine()
+  try {
+    await restore()
+    engine.ingest(await scanner.scan(options))
+    const partial = packet(engine, 1)
+    const decoded = decodeSpeed(partial, run)!
+    assert.equal(decoded.frame?.replaying, true)
+    assert.equal(decoded.frame?.sources[0]?.requests, 160)
+    assert.equal(decoded.days.length, 0)
+    assert.ok(send(partial))
+    assert.ok((speed.total(entries, stamp)?.rate ?? 0) > 0)
+    assert.deepEqual(history(), [])
+    engine.ingest(await scanner.scan(options))
+    const complete = packet(engine, 2)
+    assert.ok(send(complete))
+    assert.deepEqual(history(), [[161, 16100]])
+    await restore()
+    assert.ok(send(partial))
+    assert.equal(speed.snapshot(id, entries, stamp).today.output, 16100)
+    assert.deepEqual(history(), [[161, 16100]])
+    assert.ok((speed.overview(entries).machines[0]?.rate ?? 0) > 0)
+    await restore()
+    assert.deepEqual(history(), [[161, 16100]])
+    const future = join(base, '异常')
+    await put(join(future, '.codex/sessions/future.jsonl'), record(999, stamp + 86_400_000))
+    engine.ingest(await createScanner().scan({ ...options, home: future }))
+    assert.equal(engine.history().length, 2)
+    const valid = packet(engine, 3)
+    assert.equal(decodeSpeed(valid, run)?.days.length, 1)
+    assert.ok(send(valid))
+    assert.deepEqual(history(), [[161, 16100]])
+    const wire = JSON.parse(valid.slice(SPEED_PREFIX.length))
+    wire.days[0][0] = '2099-01-01'
+    assert.equal(decodeSpeed(SPEED_PREFIX + JSON.stringify(wire), run), null)
+    const replay = JSON.parse(partial.slice(SPEED_PREFIX.length))
+    assert.equal(decodeSpeed(SPEED_PREFIX + JSON.stringify({ ...replay, days: JSON.parse(complete.slice(SPEED_PREFIX.length)).days }), run), null)
+    assert.equal(decodeSpeed(SPEED_PREFIX + JSON.stringify({ ...replay, replaying: '正文' }), run), null)
+  } finally { await speed.stop() }
+}))
+
+test('直采缺少 SHM 或数据库分页时，只保护未完成来源，其他来源继续同步并跨重启保留', () => sample(async dir => {
+  const base = await fs.realpath(dir), home = join(base, '模拟远端')
+  const log = join(home, '.codex/sessions/test.jsonl'), path = join(home, '.local/share/opencode/opencode.db')
+  const id = 'remote', key = 'c'.repeat(24), run = '0123456789abcdef'
+  const entries = [{ state: { kind: 'remote', id, name: '模拟机', online: true } }] as MachineEntry[]
+  let time = new Date(now).setHours(12, 0, 0, 0), seq = 0
+  const speed = new SpeedRuntime({ home: join(base, '本机'), directory: () => join(base, '存档'), createEngine, createScanner }, () => time)
+  const restore = async () => {
+    await speed.stop()
+    await speed.configure({ speedEnabled: true, speedHistory: true, speedShowNet: false })
+    speed.authorize(id, key)
+  }
+  const history = () => speed.history(id, undefined, entries).days.map(d => [d.source, d.requests, d.output])
+  const connect = () => {
+    const scanner = createScanner(), engine = createEngine()
+    return async (delta = 1000) => {
+      time += delta
+      const batch = await scanner.scan({ home, now: time, defaultPathsOnly: true, sources: ['codex', 'opencode'] })
+      engine.ingest(batch)
+      const line = encodeSpeed({ run, seq: ++seq, now: time, account: '', frame: summary(engine.frame(time)),
+        measurements: new Map(), history: engine.history(), cursor: 0 }).line
+      assert.ok(speed.receive(id, [{ line }], time, { key, run }))
+      return JSON.parse(line.slice(SPEED_PREFIX.length))
+    }
+  }
+  await put(log, lines(usage(time - now - 1000, '第一条', 100)))
+  await mkdir(dirname(path), { recursive: true })
+  const db = new DatabaseSync(path)
+  try {
+    db.exec(`CREATE TABLE session_v2 (id TEXT, parent_id TEXT, directory TEXT, time_created INTEGER);
+      CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_updated INTEGER, data TEXT);
+      INSERT INTO session_v2 VALUES ('s', NULL, '', ${time - 9000})`)
+    const data = JSON.stringify({ time: { created: time - 5000, streamed: time - 1000 }, tokens: { output: 1 } })
+    const insert = db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)')
+    db.exec('BEGIN')
+    for (let i = 0; i < 513; i++) insert.run('消息' + i, 's', 'assistant', i, time - 1000, data)
+    db.exec('COMMIT')
+  } finally { db.close() }
+  try {
+    await restore()
+    const first = connect()
+    await first()
+    assert.deepEqual(history(), [['codex', 1, 100]])
+    const full = await first(0)
+    assert.equal(speed.snapshot(id, entries, time).today.output, 613, '同一采样时间也要接纳已完成的来源')
+    assert.deepEqual(history(), [['codex', 1, 100], ['opencode', 513, 513]])
+    await restore()
+    await writeFile(path + '-wal', '')
+    const next = connect()
+    await next()
+    await appendFile(log, lines(usage(time - now, '第二条', 100)))
+    const waiting = await next()
+    const complete = [['codex', 2, 200], ['opencode', 513, 513]]
+    assert.deepEqual(history(), complete)
+    assert.equal(speed.snapshot(id, entries, time).today.output, 713)
+    assert.equal(waiting.replaying, undefined)
+    assert.deepEqual(waiting.pending, ['opencode'])
+    assert.deepEqual((await readdir(dirname(path))).sort(), ['opencode.db', 'opencode.db-wal'])
+    await restore()
+    assert.deepEqual(history(), complete)
+    await fs.unlink(path + '-wal')
+    const page = await next()
+    assert.deepEqual(page.days.map((d: unknown[]) => d[1]), ['codex'])
+    assert.equal(speed.snapshot('all', entries, time).today.output, 713)
+    assert.deepEqual(history(), complete)
+    for (const invalid of [{ pending: [] }, { pending: ['正文'] }, { pending: ['opencode', 'opencode'] },
+      { replaying: true }, { days: full.days }]) {
+      assert.equal(decodeSpeed(SPEED_PREFIX + JSON.stringify({ ...page, ...invalid }), run), null)
+    }
+    // 已读 512 行时再次失去 SHM，不能把这部分当作完整的 513 行。
+    await writeFile(path + '-wal', '')
+    await next()
+    assert.deepEqual(history(), complete)
+    await restore()
+    assert.deepEqual(history(), complete)
+    await fs.unlink(path + '-wal')
+    assert.equal((await next()).pending, undefined)
+    assert.deepEqual(history(), complete)
+    assert.equal(speed.snapshot(id, entries, time).today.output, 713)
+    assert.deepEqual(await readdir(dirname(path)), ['opencode.db'])
+  } finally { await speed.stop() }
 }))
